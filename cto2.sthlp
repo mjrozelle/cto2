@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.10 26Mar2026}{...}
+{* *! version 2.2.0 10Jun2026}{...}
 {hline}
 {cmd:help cto2}
 {hline}
@@ -35,7 +35,7 @@
 {synopt :{opt KEEP(namelist)}}extra survey-level variables to retain (e.g. SurveyCTO system vars not in instrument){p_end}
 
 {syntab :Variable formatting}
-{synopt :{opt IDENTIFIERS(namelist)}}survey unique identifier(s); usually "key"{p_end}
+{synopt :{opt IDENTIFIERS(namelist)}}survey unique identifier(s); reserved for future use -- the SurveyCTO {it:key} is currently assumed{p_end}
 {synopt :{opt STRING(namelist)}}force named variables to string format{p_end}
 {synopt :{opt NUMERIC(namelist)}}force named variables to numeric format{p_end}
 {synopt :{opt RENAME}}rename variables using "new_name" column from instrument{p_end}
@@ -165,6 +165,19 @@ Stata 17 or later. No external package dependencies.
 {phang}{cmd:. cto2, instname("survey.xlsx") dataname("data.csv") dofile("import.do") reshapefile("reshape.do") savefolder("clean_data") replace}{p_end}
 
 {phang}{cmd:. cto2, instname("survey.xlsx") dataname("data.csv") dofile("import.do") dk(-999) refused(-777) other(-555) iso}{p_end}
+
+{title:Stored results}
+
+{pstd}
+{cmd:cto2} stores the following in {cmd:r()}:
+
+{synoptset 20 tabbed}{...}
+{p2col 5 20 24 2: Scalars}{p_end}
+{synopt:{cmd:r(N_questions)}}number of questions parsed from the survey sheet{p_end}
+{synopt:{cmd:r(N_groups)}}number of (non-repeat) groups{p_end}
+{synopt:{cmd:r(N_repeats)}}number of repeat groups{p_end}
+{synopt:{cmd:r(N_choice_lists)}}number of choice lists parsed{p_end}
+{p2colreset}{...}
 
 {title:Author}
 

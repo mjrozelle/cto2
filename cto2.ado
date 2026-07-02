@@ -1,6 +1,6 @@
 *! cto2.ado - Stata module to import and minimally clean SurveyCTO data
 *! Author: Michael Rozelle <michael.rozelle@wur.nl>
-*! Version 2.1.3  Modified:  April 2026
+*! Version 2.3.0  Modified:  July 2026
 
 // Drop all cto2 programs before (re)defining them
 cap program drop cto2
@@ -146,16 +146,21 @@ capture noisily {
 		cap mkdir "`savefolder'"
 
 		// Save survey metadata
-		tempname codebook
-		frame copy `qs' `codebook'
-		frame `codebook' {
+		// (frame tempname must not be `codebook' -- that local holds the
+		// CODEBOOK option and would be clobbered)
+		tempname cbframe
+		frame copy `qs' `cbframe'
+		frame `cbframe' {
 
-			cap drop vlist desired_vlist shape_vlist label_command ///
+			// NB: drop is all-or-nothing under cap -- drop each var
+			// separately so one missing name cannot skip the cleanup
+			foreach v in vlist desired_vlist shape_vlist label_command ///
 				format_command values_command notes_command char_command ///
 				var_stub num_vars string_force numeric_force ///
 				note repeat_count type name numeric_calculate ///
-				is_begin_group is_end_group is_begin_repeat is_end_repeat ///
-				group_depth repeat_depth
+				rename_command {
+				cap drop `v'
+			}
 			cap drop __*
 
 			// Label repeat group values
@@ -232,7 +237,7 @@ capture noisily {
 		// Export CSV codebook if requested
 		if "`codebook'" != "" {
 			tempname cb_export
-			frame copy `codebook' `cb_export'
+			frame copy `cbframe' `cb_export'
 			frame `cb_export' {
 				cap keep order name varlabel original_type vallabel group repeat_group
 				export delimited "`savefolder'/codebook.csv", replace
@@ -246,9 +251,13 @@ capture noisily {
 	// --- Phase 8: Write Import Dofile ------------------------------------
 	noisily display as text "Writing import dofile..."
 
+	// dataname/savefolder are passed with macval() so that escaped globals
+	// (e.g. savefolder("\${clean_hf}")) reach the write subprograms
+	// unexpanded and survive verbatim into the generated dofiles -- plain
+	// pass-through would re-expand them to absolute paths at this call.
 	_cto2_write_import, ///
 		qsframe(`qs') choicesframe(`choices') ///
-		dofile("`dofile'") dataname("`dataname'") ///
+		dofile("`dofile'") dataname("`macval(dataname)'") ///
 		instname("`instname'") datestyle("`datestyle'") ///
 		dk(`dk') other(`other') refused(`refused') ///
 		keep("`keep'")
@@ -268,7 +277,7 @@ capture noisily {
 			_cto2_write_reshape, ///
 				qsframe(`qs') groupsframe(`groups') ///
 				reshapefile("`reshapefile'") instname("`instname'") ///
-				savefolder("`savefolder'") ///
+				savefolder("`macval(savefolder)'") ///
 				frgetvars("`frgetvars'") deidvars("`deidvars'") ///
 				keep("`keep'") n_repeats(`n_repeats')
 
@@ -289,6 +298,17 @@ restore
 
 // Re-throw any error
 if `rc' exit `rc'
+
+if "`codebook'" != "" & "`savefolder'" == "" {
+	noisily display as result ///
+		"Warning: {bf:codebook} requires {bf:savefolder()} -- no codebook exported."
+}
+
+// Return basic survey statistics
+return scalar N_questions = `n_questions'
+return scalar N_groups = `n_groups'
+return scalar N_repeats = `n_repeats'
+return scalar N_choice_lists = `n_lists'
 
 noisily display as text _n "{bf:cto2 complete.}"
 
@@ -597,36 +617,13 @@ syntax, qsframe(string) rawframe(string) groupsframe(string)
 cwf `qsframe'
 sort order
 
-// --- Vectorized group assignment ------------------------------------
-// Create indicator variables for group boundaries
-gen is_begin_group = (type == "begin_group")
-gen is_end_group = (type == "end_group")
-gen is_begin_repeat = (type == "begin_repeat")
-gen is_end_repeat = (type == "end_repeat")
+// --- Assign group/repeat IDs using stack approach --------------------
+// Each row gets the ID of the *innermost* group/repeat it sits in
+// (0 = survey level), tracked via stack locals.
 
-// Running depth via cumulative sums
-gen group_depth = sum(is_begin_group - is_end_group)
-gen repeat_depth = sum(is_begin_repeat - is_end_repeat)
+gen group = 0
+gen repeat_group = 0
 
-// Sequential group/repeat IDs (only increment at begin_ rows)
-gen group = sum(is_begin_group)
-// For questions before the first group, assign 0
-replace group = 0 if group_depth == 0 & !is_begin_group
-
-gen repeat_group = sum(is_begin_repeat)
-// For questions outside any repeat group, assign 0
-replace repeat_group = 0 if repeat_depth == 0 & !is_begin_repeat
-
-// --- Assign group/repeat IDs correctly using stack approach ---------
-// The vectorized running sum gives us depth, but we need the ID of the
-// *innermost* group at each row. We still need a loop for this, but we
-// only loop over begin/end boundary rows (much fewer than total rows).
-
-// Reset -- we'll fill these properly
-replace group = 0
-replace repeat_group = 0
-
-// Use a loop but track stack via locals (same logic, just cleaner)
 local n_groups = 0
 local n_repeats = 0
 local groupstack 0
@@ -640,7 +637,6 @@ forvalues i = 1/`c(N)' {
 	}
 	else if type[`i'] == "end_group" {
 		// Pop last element
-		local groupstack : list groupstack - n_groups_pop
 		local wc : word count `groupstack'
 		if `wc' > 1 {
 			local groupstack_new
@@ -829,7 +825,10 @@ if `n_repeats' > 0 {
 			local ++layers
 			replace layers_nested = `layers' in `i'
 
-			local repeat_var `repeat_var'_1
+			// Match any parent repetition index -- with ragged nesting
+			// (e.g. var_2_3 present but parent block 1 has only 2 repeats),
+			// anchoring to _1 would undercount repetitions
+			local repeat_var `repeat_var'_[0-9]+
 
 			// Find the parent repeat group row
 			levelsof row_n if type == 2 & index == `nest', clean local(parent_row)
@@ -957,13 +956,25 @@ frame `groupsframe' {
 cwf `qsframe'
 clonevar long_relevant = relevant
 
+// Collect the set of variable names referenced in any relevance
+// condition in one pass, so the replacement loop below only touches
+// those questions (instead of a full-frame regex scan per question)
+local referenced
+forvalues i = 1/`c(N)' {
+	local rel = relevant[`i']
+	while ustrregexm(`"`rel'"', "#\{([A-Za-z0-9_]+)\}") {
+		local tok = ustrregexs(1)
+		local referenced `referenced' `tok'
+		local rel : subinstr local rel "#{`tok'}" "", all
+	}
+}
+local referenced : list uniq referenced
+
 forvalues i = 1/`c(N)' {
 	local vname = name[`i']
+	if !`: list vname in referenced' continue
+
 	local varlabel = labelStata[`i']
-
-	count if ustrregexm(relevant, "#\{`vname'\}")
-	if `r(N)' == 0 continue
-
 	replace long_relevant = ///
 		ustrregexra(long_relevant, "#\{`vname'\}", "'`varlabel''")
 }
@@ -991,6 +1002,26 @@ import excel "`instname'", firstrow clear sheet(choices)
 
 // Standardize column name
 cap rename listname list_name
+
+// Handle label column variants (e.g. "label::English (en)" imports as
+// labelEnglishen) -- mirror the survey-sheet fallback logic
+cap confirm variable label
+if _rc {
+	cap confirm variable labelStata
+	if !_rc {
+		rename labelStata label
+	}
+	else {
+		cap confirm variable labelEnglishen
+		if !_rc {
+			rename labelEnglishen label
+		}
+		else {
+			display as error "No 'label' column found in choices sheet."
+			exit 111
+		}
+	}
+}
 
 // Keep essential columns
 keep list_name name label
@@ -1061,6 +1092,16 @@ if "`rename'" != "" {
 		noisily display as result ///
 			"Warning: {bf:rename} specified but no 'new_name' column found."
 	}
+}
+
+// --- Warn about choice lists missing from the choices sheet ---------
+// (select_one gets no value labels; select_multiple cannot be expanded)
+levelsof type2 if inlist(question_type, 2, 3), clean local(used_lists)
+frame `choicesframe': levelsof list_name, clean local(defined_lists)
+local missing_lists : list used_lists - defined_lists
+if "`missing_lists'" != "" {
+	noisily display as result ///
+		"Warning: choice list(s) referenced but not found (or non-numeric): `missing_lists'"
 }
 
 // --- Expand select_multiple variables -------------------------------
@@ -1357,6 +1398,19 @@ gen char_command = ///
 	"cap char " + var_stub + "[verbose_logic] " + long_relevant + "`brek'" + ///
 	"cap char " + var_stub + "[preloaded] " + cond(preloaded == 1, "1", "0")
 
+// --- Rename command (if applicable) ----------------------------------
+gen rename_command = ""
+if "`rename'" != "" {
+	cap confirm variable new_name
+	if !_rc {
+		replace rename_command = ///
+			`"cap rename "' + var_stub + ///
+			`" \`=ustrregexrf(""' + var_stub + ///
+			`"", "^"' + name + `"", ""' + desired_varname + `"")'"' ///
+			if !missing(new_name) & new_name != name
+	}
+}
+
 // --- Assemble full command ------------------------------------------
 // Each variable block: wrapped in cap confirm variable / if !_rc { }
 // For multi-value variables (repeat groups), use foreach loop
@@ -1379,11 +1433,13 @@ replace command = ///
 	if num_vars == 1
 
 // Multi-variable commands (repeat group vars): use foreach loop
+// The rename command must sit *inside* the loop -- after it, \`var' is
+// empty and the (captured) rename silently does nothing
 replace command = ///
 	"`lbanner'" + "`brek'" + ///
 	"*`tab'" + name + ": " + labelStata + "`brek'" + ///
 	"`lbanner'" + "`brek'" + ///
-	"foreach var of varlist " + vlist + " {" + "`brek'" + ///
+	"foreach var in " + vlist + " {" + "`brek'" + ///
 	"`tab'" + "cap confirm variable \`var'" + "`brek'" + ///
 	"`tab'" + "if _rc continue" + "`brek'" + ///
 	"`tab'" + label_command + "`brek'" + ///
@@ -1391,21 +1447,13 @@ replace command = ///
 	cond(!missing(values_command), "`tab'" + values_command + "`brek'", "") + ///
 	"`tab'" + notes_command + "`brek'" + ///
 	"`tab'" + char_command + "`brek'" + ///
+	cond(rename_command != "", "`tab'" + rename_command + "`brek'", "") + ///
 	"}" ///
 	if num_vars > 1
 
-// --- Rename commands (if applicable) --------------------------------
-if "`rename'" != "" {
-	cap confirm variable new_name
-	if !_rc {
-		gen rename_command = "`brek'" + ///
-			`"cap rename "' + var_stub + ///
-			`" \`=ustrregexrf(""' + var_stub + ///
-			`"", "^"' + name + `"", ""' + desired_varname + `"")'"' ///
-			if !missing(new_name) & new_name != name
-		replace command = command + rename_command if !missing(rename_command)
-	}
-}
+// Single-variable renames go after the confirm/if block
+replace command = command + "`brek'" + rename_command ///
+	if num_vars == 1 & rename_command != ""
 
 end
 
@@ -1472,7 +1520,7 @@ file write myfile ///
 	_n "Title: Import Dofile for `macval(instname)'" ///
 	_n "Date Created: `c(current_date)'" ///
 	_n "Author: `c(username)'" ///
-	_n "Generated by: cto2 v2.0" ///
+	_n "Generated by: cto2 v2.2" ///
 	_n "Note: This dofile was auto-generated. Edit with care." ///
 	_n "*/" _n(2)
 
@@ -1482,7 +1530,7 @@ file write myfile ///
 	_n "* 	Setup" _n ///
 	"`hbanner'" ///
 	_n(2) "clear" _n "frames reset" _n "version `version'" _n "set more off" ///
-	_n "set maxvar 120000" ///
+	_n "cap set maxvar 120000" ///
 	_n "cap log close" _n "set trace off" _n "set linesize 200" _n(2)
 
 // Macros
@@ -1491,7 +1539,7 @@ file write myfile ///
 	_n "* 	Macros" _n ///
 	"`hbanner'" ///
 	_n(2) ///
-	"local" _tab `"today = date(c(current_date), "`datestyle'")"' _n ///
+	"local" _tab `"today = date(c(current_date), "DMY")"' _n ///
 	"local" _tab `"todaystr = string(\`today', "%td")"' _n(2)
 
 // Import
@@ -1667,7 +1715,7 @@ file write myfile2 ///
 	_n "Title: Reshape Dofile for `file_short'" ///
 	_n "Date Created: `c(current_date)'" ///
 	_n "Author: `c(username)'" ///
-	_n "Generated by: cto2 v2.0" ///
+	_n "Generated by: cto2 v2.2" ///
 	_n "Note: This dofile was auto-generated. Edit with care." ///
 	_n "*/" _n(3)
 
