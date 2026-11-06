@@ -217,6 +217,22 @@ foreach var in pc_yield_1_1 pc_yield_2_1 pc_yield_1_2 pc_yield_2_2 {
 }
 
 *-----------------------------------------------------------------
+*	h_kg: Harvest kg
+*-----------------------------------------------------------------
+foreach var in h_kg_1_1_1 h_kg_2_1_1 h_kg_1_2_1 h_kg_2_2_1 h_kg_1_1_2 h_kg_2_1_2 h_kg_1_2_2 h_kg_2_2_2 {
+	cap confirm variable `var', exact
+	if _rc continue
+	cap destring `var', replace
+	label variable `var' "Harvest kg"
+	cap notes `var': Harvest kg
+	cap notes `var': relevance conditions: (#{n_members}>0)
+	cap char `var'[qtext] Harvest kg
+	cap char `var'[logic] (#{n_members}>0)
+	cap char `var'[verbose_logic] ('Number of members'>0)
+	cap char `var'[preloaded] 0
+}
+
+*-----------------------------------------------------------------
 *	plot_size: Plot size
 *-----------------------------------------------------------------
 foreach var in plot_size_1 plot_size_2 {

@@ -145,7 +145,7 @@ local rc = _rc
 _t "f02 cto2 runs" : assert `rc' == 0
 
 if !`rc' {
-	_t "f02 three repeat groups" : assert r(N_repeats) == 3
+	_t "f02 four repeat groups" : assert r(N_repeats) == 4
 	use "$T/out/f02/group_metadata.dta", clear
 	_t "f02 metadata contract" : confirm variable index keys row_n repetitions
 	_t "f02 members repetitions" : assert repetitions == 3 if name == "members"
@@ -154,6 +154,7 @@ if !`rc' {
 	_t "f02 plot_crops repetitions" : assert repetitions == 2 if name == "plot_crops"
 	_t "f02 nested keys format" : ///
 		assert keys == "key plots_key plot_crops_key" if name == "plot_crops"
+	_t "f02 harvests repetitions (third level)" : assert repetitions == 2 if name == "harvests"
 
 	cap noi do "$T/out/f02_import.do"
 	_t "f02 import dofile runs" : assert _rc == 0
@@ -187,6 +188,15 @@ if !`rc' {
 		_t "f02 plot_crops frget" : confirm string variable hhname
 	}
 	else _t "f02 plot_crops.dta saved" : error 601
+
+	cap use "$T/out/f02/harvests.dta", clear
+	if !_rc {
+		_t "f02 harvests N" : assert _N == 5
+		_t "f02 harvests id" : isid key plots_key plot_crops_key harvests_key
+		_t "f02 harvests value" : assert h_kg == 12 if plots_key == 1 & plot_crops_key == 1 & harvests_key == 2 & key == "uuid:b1"
+		_t "f02 harvests frget" : confirm string variable hhname
+	}
+	else _t "f02 harvests.dta saved" : error 601
 
 	cap use "$T/out/f02/survey.dta", clear
 	if !_rc {

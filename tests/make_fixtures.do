@@ -4,9 +4,9 @@ exports used by run_tests.do. No real survey data is involved.
 
 	f01_basic    flat form: every field type, nested groups with "or" relevance,
 	             rename via new_name
-	f02_repeats  repeat groups: simple, nested + ragged, a repeat whose first
-	             field is a nested begin_repeat, instrument fields absent from
-	             the export
+	f02_repeats  repeat groups: simple, nested + ragged, three levels deep,
+	             a repeat whose first field is a nested begin_repeat,
+	             instrument fields absent from the export
 	f03_edge     no select fields, empty relevant column, special characters
 	             in question text, dk/refused codes, refused code of 1
 	f04_flat_repeat  a single repeat group with no nesting
@@ -114,6 +114,9 @@ input str30 type str20 name str60 label str60 relevant str30 repeat_count
 	"begin repeat"          "plot_crops"    "Crops on plot"       ""              ""
 	"select_one crops"      "pc_crop"       "Crop on plot"        ""              ""
 	"decimal"               "pc_yield"      "Crop yield"          ""              ""
+	"begin repeat"          "harvests"      "Harvests"            ""              ""
+	"decimal"               "h_kg"          "Harvest kg"          ""              ""
+	"end repeat"            ""              ""                    ""              ""
 	"end repeat"            ""              ""                    ""              ""
 	"decimal"               "plot_size"     "Plot size"           ""              ""
 	"end repeat"            ""              ""                    ""              ""
@@ -126,16 +129,18 @@ label variable label "label::English (en)"
 export excel using "`fx'/f02_repeats.xlsx", sheet("survey", replace) firstrow(varlabels)
 _fx_choices "`fx'/f02_repeats.xlsx" `choices'
 
-* members: up to 3; plots: 2, plot 1 has 2 crops, plot 2 has 1 (ragged)
+* members: up to 3; plots: 2, plot 1 has 2 crops, plot 2 has 1 (ragged);
+* harvests (third level): plot 1 crop 1 has 2, the others 1
 file open `fh' using "`fx'/f02_repeats.csv", write text replace
 file write `fh' "SubmissionDate,hhname,n_members"
 forvalues r = 1/3 {
 	file write `fh' ",m_name_`r',m_age_`r',m_crops_`r',m_crops_1_`r',m_crops_2_`r',m_crops__555_`r'"
 }
 file write `fh' ",pc_crop_1_1,pc_yield_1_1,pc_crop_1_2,pc_yield_1_2,pc_crop_2_1,pc_yield_2_1"
+file write `fh' ",h_kg_1_1_1,h_kg_1_1_2,h_kg_1_2_1,h_kg_2_1_1"
 file write `fh' ",plot_size_1,plot_size_2,formdef_version,KEY" _n
-file write `fh' "06/11/2026 10:00:00,Sorie,3,Sorie,40,1,1,0,0,Isatu,35,1 2,1,1,0,Kadie,8,,,,,1,2.5,2,1.0,1,0.5,1.25,0.75,2611061,uuid:b1" _n
-file write `fh' "06/11/2026 11:00:00,Hawa,1,Hawa,61,-555,0,0,1,,,,,,,,,,,,,2,3.0,,,,,2.0,,2611061,uuid:b2" _n
+file write `fh' "06/11/2026 10:00:00,Sorie,3,Sorie,40,1,1,0,0,Isatu,35,1 2,1,1,0,Kadie,8,,,,,1,2.5,2,1.0,1,0.5,10,12,5,7,1.25,0.75,2611061,uuid:b1" _n
+file write `fh' "06/11/2026 11:00:00,Hawa,1,Hawa,61,-555,0,0,1,,,,,,,,,,,,,2,3.0,,,,,9,,,,2.0,,2611061,uuid:b2" _n
 file close `fh'
 
 *-------------------------------------------------------------------------------
