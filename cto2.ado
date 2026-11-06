@@ -1,10 +1,11 @@
 *! cto2.ado - Stata module to import and minimally clean SurveyCTO data
 *! Author: Michael Rozelle <michael.rozelle@wur.nl>
-*! Version 2.3.0  Modified:  July 2026
+*! Version 2.4.0  Modified:  November 2026
 
-// Drop all cto2 programs before (re)defining them
+// Drop all cto2 programs so that -run cto2.ado- redefines them during development
 cap program drop cto2
 cap program drop _cto2_validate
+cap program drop _cto2_clean_text
 cap program drop _cto2_parse_survey
 cap program drop _cto2_parse_groups
 cap program drop _cto2_parse_choices
@@ -12,6 +13,7 @@ cap program drop _cto2_expand_vars
 cap program drop _cto2_build_commands
 cap program drop _cto2_write_import
 cap program drop _cto2_write_reshape
+cap program drop _cto2_banner
 
 *===============================================================================
 *	Main Program
@@ -30,9 +32,9 @@ syntax, ///
 	SAVEfolder(string) /// filepath to the folder where all datasets should be saved
 	FRGETVARS(namelist) /// variables you want to copy downstream to all reshaped datasets
 	DEIDVARS(namelist) /// variables that identify respondents and need to be removed
-	DK(integer 1) /// value used to indicate "don't know" responses
-	OTHER(integer 1) /// value used to indicate "other (specify)" responses
-	REFUSED(integer 1) /// value used to indicate "refused to answer" responses
+	DK(numlist integer max=1) /// value used to indicate "don't know" responses
+	OTHER(numlist integer max=1) /// value used to indicate "other (specify)" responses
+	REFUSED(numlist integer max=1) /// value used to indicate "refused to answer" responses
 	RENAME /// use if you have filled in the "new_name" column and wish to rename variables
 	REPLACE /// use to replace existing dofiles
 	NUMERIC(namelist) /// use to force specific variables to be read as numeric
@@ -42,7 +44,8 @@ syntax, ///
 
 version 17
 
-// Determine date style
+local cto2_version 2.4.0
+
 if "`iso'" != "" & "`american'" != "" {
 	display as error "Options {bf:iso} and {bf:american} are mutually exclusive."
 	exit 198
@@ -52,33 +55,28 @@ if "`american'" != "" local datestyle "MDY"
 if "`iso'" != "" local datestyle "YMD"
 
 local want_reshape = ("`reshapefile'" != "")
-
-// Preserve state
-preserve
 local original_frame `c(frame)'
+tempname fh
 
-// Wrap main body -- cleanup happens on error or success
-capture noisily {
+// Body runs quietly (only -noisily display- messages show); cleanup always runs
+capture noisily quietly {
 
-	// --- Phase 1: Validate -----------------------------------------------
 	noisily display as text "Validating inputs..."
 
 	_cto2_validate, ///
 		instname("`instname'") dataname("`dataname'") dofile("`dofile'") ///
 		reshapefile("`reshapefile'") savefolder("`savefolder'") ///
-		dk(`dk') other(`other') refused(`refused') ///
-		`replace' want_reshape(`want_reshape')
+		dk("`dk'") other("`other'") refused("`refused'") ///
+		`replace' `codebook' want_reshape(`want_reshape')
 
-	// --- Phase 2: Parse Survey -------------------------------------------
 	tempname qs rawdata
 	frame create `qs'
 	frame create `rawdata'
 
-	// Import raw data header (row 1 only) for variable name detection
+	// Header row only: used to detect repeat counts from variable names
 	frame `rawdata' {
 		import delimited "`dataname'", clear bindquote(strict) ///
 			case(preserve) rowrange(:1) maxquotedrows(unlimited)
-		compress
 	}
 
 	noisily display as text "Parsing survey instrument..."
@@ -87,12 +85,10 @@ capture noisily {
 		qsframe(`qs') instname("`instname'") ///
 		rename("`rename'") string("`string'") numeric("`numeric'")
 
-	frame `qs' {
-		local n_questions = `c(N)'
-	}
+	frame `qs': count if question_type > 0
+	local n_questions = r(N)
 	noisily display as text "  `n_questions' questions found."
 
-	// --- Phase 3: Parse Groups -------------------------------------------
 	tempname groups
 	frame create `groups'
 
@@ -101,14 +97,13 @@ capture noisily {
 
 	frame `groups' {
 		count if type == 1
-		local n_groups = `r(N)'
+		local n_groups = r(N)
 		count if type == 2
-		local n_repeats = `r(N)'
+		local n_repeats = r(N)
 	}
 	noisily display as text ///
 		"  `n_groups' groups, `n_repeats' repeat groups."
 
-	// --- Phase 4: Parse Choices ------------------------------------------
 	tempname choices
 	frame create `choices'
 
@@ -116,7 +111,7 @@ capture noisily {
 
 	_cto2_parse_choices, ///
 		choicesframe(`choices') instname("`instname'") ///
-		dk(`dk') other(`other') refused(`refused')
+		dk("`dk'") other("`other'") refused("`refused'")
 
 	frame `choices' {
 		levelsof list_name, local(choice_lists) clean
@@ -124,36 +119,31 @@ capture noisily {
 	}
 	noisily display as text "  `n_lists' choice lists."
 
-	// --- Phase 5: Expand Variables ---------------------------------------
 	noisily display as text "Expanding variables..."
 
 	_cto2_expand_vars, ///
 		qsframe(`qs') choicesframe(`choices') ///
 		groupsframe(`groups') ///
-		rename("`rename'") deidvars("`deidvars'") ///
-		n_repeats(`n_repeats')
+		rename("`rename'") n_repeats(`n_repeats')
 
-	// --- Phase 6: Build Commands -----------------------------------------
 	noisily display as text "Building cleaning commands..."
 
 	_cto2_build_commands, ///
 		qsframe(`qs') datestyle("`datestyle'") ///
 		rename("`rename'")
 
-	// --- Phase 7: Save Metadata ------------------------------------------
+	// --- Save metadata ---------------------------------------------------
 	if "`savefolder'" != "" {
 
 		cap mkdir "`savefolder'"
 
-		// Save survey metadata
-		// (frame tempname must not be `codebook' -- that local holds the
-		// CODEBOOK option and would be clobbered)
+		// (not named `codebook': that local holds the CODEBOOK option)
 		tempname cbframe
 		frame copy `qs' `cbframe'
 		frame `cbframe' {
 
-			// NB: drop is all-or-nothing under cap -- drop each var
-			// separately so one missing name cannot skip the cleanup
+			// One -cap drop- per variable: a single missing name would
+			// otherwise make -cap drop- skip the whole list
 			foreach v in vlist desired_vlist shape_vlist label_command ///
 				format_command values_command notes_command char_command ///
 				var_stub num_vars string_force numeric_force ///
@@ -163,15 +153,12 @@ capture noisily {
 			}
 			cap drop __*
 
-			// Label repeat group values
 			if `n_repeats' > 0 {
 				frame `groups' {
 					local repeat_label 0 "Survey-level"
 					forvalues i = 1/`c(N)' {
 						if type[`i'] == 2 {
-							local idx = index[`i']
-							local lab = label[`i']
-							local repeat_label `repeat_label' `idx' "`lab'"
+							local repeat_label `repeat_label' `=index[`i']' "`=label[`i']'"
 						}
 					}
 				}
@@ -184,21 +171,18 @@ capture noisily {
 					"repeat group this repeated variable is nested inside"
 			}
 
-			// Label group values
 			frame `groups' {
 				local group_label 0 "Survey-level"
 				forvalues i = 1/`c(N)' {
 					if type[`i'] == 1 {
-						local idx = index[`i']
-						local lab = label[`i']
-						local group_label `group_label' `idx' "`lab'"
+						local group_label `group_label' `=index[`i']' "`=label[`i']'"
 					}
 				}
 			}
 			label define group_label `group_label'
 			cap label values group group_label
 
-			// Rename to standard codebook variable names
+			// Standard codebook variable names
 			cap rename order var_uid
 			cap rename desired_varname name
 			cap rename labelStata varlabel
@@ -234,7 +218,6 @@ capture noisily {
 
 		frame `groups': save "`savefolder'/group_metadata.dta", replace
 
-		// Export CSV codebook if requested
 		if "`codebook'" != "" {
 			tempname cb_export
 			frame copy `cbframe' `cb_export'
@@ -248,23 +231,20 @@ capture noisily {
 		noisily display as text "Metadata saved to `savefolder'/"
 	}
 
-	// --- Phase 8: Write Import Dofile ------------------------------------
 	noisily display as text "Writing import dofile..."
 
-	// dataname/savefolder are passed with macval() so that escaped globals
-	// (e.g. savefolder("\${clean_hf}")) reach the write subprograms
-	// unexpanded and survive verbatim into the generated dofiles -- plain
-	// pass-through would re-expand them to absolute paths at this call.
+	// macval() keeps escaped globals (e.g. savefolder("\${clean_hf}"))
+	// unexpanded, so they survive verbatim into the generated dofiles
 	_cto2_write_import, ///
-		qsframe(`qs') choicesframe(`choices') ///
+		qsframe(`qs') choicesframe(`choices') handle(`fh') ///
 		dofile("`dofile'") dataname("`macval(dataname)'") ///
 		instname("`instname'") datestyle("`datestyle'") ///
-		dk(`dk') other(`other') refused(`refused') ///
-		keep("`keep'")
+		dk("`dk'") other("`other'") refused("`refused'") ///
+		deidvars("`deidvars'") want_reshape(`want_reshape') ///
+		version(`cto2_version')
 
 	noisily display as text "  Created: `dofile'"
 
-	// --- Phase 9: Write Reshape Dofile (conditional) ---------------------
 	if `want_reshape' {
 
 		if `n_repeats' == 0 {
@@ -275,36 +255,24 @@ capture noisily {
 			noisily display as text "Writing reshape dofile..."
 
 			_cto2_write_reshape, ///
-				qsframe(`qs') groupsframe(`groups') ///
+				qsframe(`qs') groupsframe(`groups') handle(`fh') ///
 				reshapefile("`reshapefile'") instname("`instname'") ///
 				savefolder("`macval(savefolder)'") ///
 				frgetvars("`frgetvars'") deidvars("`deidvars'") ///
-				keep("`keep'") n_repeats(`n_repeats')
+				keep("`keep'") n_repeats(`n_repeats') ///
+				version(`cto2_version')
 
 			noisily display as text "  Created: `reshapefile'"
 		}
 	}
 
-} // end capture noisily
-
-// Capture the return code before cleanup
-local rc = _rc
-
-// Cleanup: always restore state
-cap file close myfile
-cap file close myfile2
-cwf `original_frame'
-restore
-
-// Re-throw any error
-if `rc' exit `rc'
-
-if "`codebook'" != "" & "`savefolder'" == "" {
-	noisily display as result ///
-		"Warning: {bf:codebook} requires {bf:savefolder()} -- no codebook exported."
 }
 
-// Return basic survey statistics
+local rc = _rc
+cap file close `fh'
+cwf `original_frame'
+if `rc' exit `rc'
+
 return scalar N_questions = `n_questions'
 return scalar N_groups = `n_groups'
 return scalar N_repeats = `n_repeats'
@@ -321,78 +289,51 @@ end
 program define _cto2_validate
 
 syntax, instname(string) dataname(string) dofile(string) ///
-	dk(integer) other(integer) refused(integer) ///
 	want_reshape(integer) ///
-	[reshapefile(string) savefolder(string) REPLACE]
+	[reshapefile(string) savefolder(string) dk(string) other(string) ///
+	refused(string) REPLACE CODEBOOK]
 
-// Check input files exist
 confirm file "`instname'"
 confirm file "`dataname'"
 
-// Check output files don't already exist (unless replace specified)
-cap confirm file "`dofile'"
-if !_rc & "`replace'" == "" {
-	display as error "File `dofile' already exists."
-	display as error "Add option {bf:replace} if you wish to overwrite it."
-	exit 602
-}
-
-if "`reshapefile'" != "" {
-	cap confirm file "`reshapefile'"
+foreach f in dofile reshapefile {
+	if "``f''" == "" continue
+	cap confirm file "``f''"
 	if !_rc & "`replace'" == "" {
-		display as error "File `reshapefile' already exists."
+		display as error "File ``f'' already exists."
 		display as error "Add option {bf:replace} if you wish to overwrite it."
 		exit 602
 	}
 }
 
-// Reshape requires savefolder
 if `want_reshape' & "`savefolder'" == "" {
 	display as error ///
 		"Option {bf:savefolder()} is required when {bf:reshapefile()} is specified."
 	exit 198
 }
 
-// Verify instrument has required sheets
-capture {
-	tempname _test
-	frame create `_test'
-	frame `_test' {
-		import excel "`instname'", firstrow clear sheet(survey) cellrange(A1:A2)
+if "`codebook'" != "" & "`savefolder'" == "" {
+	display as error "Option {bf:codebook} requires {bf:savefolder()}."
+	exit 198
+}
+
+// List the workbook's sheets without reading them
+import excel using "`instname'", describe
+local sheets
+forvalues i = 1/`r(N_worksheet)' {
+	local sheets `sheets' `"`r(worksheet_`i')'"'
+}
+foreach s in survey choices {
+	if !`: list s in sheets' {
+		display as error ///
+			`"Instrument file does not contain a "`s'" sheet: `instname'"'
+		exit 601
 	}
-	frame drop `_test'
-}
-if _rc {
-	display as error ///
-		`"Instrument file does not contain a "survey" sheet: `instname'"'
-	exit 601
 }
 
-capture {
-	tempname _test2
-	frame create `_test2'
-	frame `_test2' {
-		import excel "`instname'", firstrow clear sheet(choices) cellrange(A1:A2)
-	}
-	frame drop `_test2'
-}
-if _rc {
-	display as error ///
-		`"Instrument file does not contain a "choices" sheet: `instname'"'
-	exit 601
-}
-
-// Check dk/other/refused are distinct when specified
-local mv_vals
-if `dk' != 1 local mv_vals `mv_vals' `dk'
-if `other' != 1 local mv_vals `mv_vals' `other'
-if `refused' != 1 local mv_vals `mv_vals' `refused'
-
-local n_mv : word count `mv_vals'
+local mv_vals `dk' `other' `refused'
 local mv_uniq : list uniq mv_vals
-local n_uniq : word count `mv_uniq'
-
-if `n_mv' != `n_uniq' {
+if `: list sizeof mv_vals' != `: list sizeof mv_uniq' {
 	display as error ///
 		"Options {bf:dk()}, {bf:other()}, and {bf:refused()} must have distinct values."
 	exit 198
@@ -401,7 +342,31 @@ if `n_mv' != `n_uniq' {
 end
 
 *===============================================================================
-*	Phase 2: Parse Survey Sheet
+*	Helper: make instrument text safe to write into generated dofiles
+*===============================================================================
+
+// Text lands unquoted in -char- and -notes- lines, where a backtick starts a
+// macro, "/*" opens a comment that swallows the rest of the dofile and " //"
+// truncates the line. "$" becomes "#" so ${var} references are not expanded.
+program define _cto2_clean_text
+
+syntax varlist(string)
+
+foreach v of local varlist {
+	replace `v' = subinstr(`v', char(13), "", .)
+	replace `v' = subinstr(`v', char(10), " ", .)
+	replace `v' = subinstr(`v', `"""', "", .)
+	replace `v' = subinstr(`v', "$", "#", .)
+	replace `v' = subinstr(`v', char(96), "'", .)
+	replace `v' = subinstr(`v', "/*", "/ *", .)
+	replace `v' = subinstr(`v', "*/", "* /", .)
+	replace `v' = subinstr(`v', " //", " /", .)
+}
+
+end
+
+*===============================================================================
+*	Parse Survey Sheet
 *===============================================================================
 
 program define _cto2_parse_survey
@@ -411,74 +376,43 @@ syntax, qsframe(string) instname(string) ///
 
 cwf `qsframe'
 
-// Import the survey sheet
 import excel "`instname'", firstrow clear sheet(survey)
 
-// Drop empty rows (replaces: missings dropobs, force)
 egen _n_nonmiss = rownonmiss(_all), strok
 drop if _n_nonmiss == 0
 drop _n_nonmiss
 
-// Check for rename column if requested
 if "`rename'" != "" local rencheck new_name
 
-// Verify required columns exist; accumulate warnings for optional ones
-local required type name
-local optional calculation relevant repeat_count `rencheck'
 local keepvars
 local missvars
 
-foreach v in `required' {
-	cap confirm variable `v'
+foreach v in type name {
+	cap confirm variable `v', exact
 	if _rc {
 		display as error "Required column '`v'' not found in survey sheet."
 		exit 111
 	}
-	cap tostring `v', replace
 	local keepvars `keepvars' `v'
 }
 
-foreach v in `optional' {
-	cap confirm variable `v'
-	if _rc {
-		local missvars `missvars' `v'
-		continue
-	}
-	cap tostring `v', replace
-	local keepvars `keepvars' `v'
+foreach v in calculation relevant repeat_count `rencheck' {
+	cap confirm variable `v', exact
+	if _rc local missvars `missvars' `v'
+	else local keepvars `keepvars' `v'
 }
 
-// Handle label columns
-// Instruments may have: "label" only, "labelEnglishen" only,
-// "labelStata" only, both "label" and "labelStata", or none.
-cap confirm variable labelEnglishen
-local has_labelEn = !_rc
-cap confirm variable labelStata
-local has_labelSt = !_rc
-cap confirm variable label
-local has_label = !_rc
-
-if `has_label' & !`has_labelEn' {
-	// "label" exists but "labelEnglishen" does not -- rename it
-	rename label labelEnglishen
+// Label columns: "label", "label::English(en)" (-> labelEnglishen) and
+// "label::Stata" (-> labelStata), in any combination. -exact- matters:
+// "label" would otherwise abbreviate to labelEnglishen.
+foreach c in label labelEnglishen labelStata {
+	cap confirm variable `c', exact
+	local has_`c' = !_rc
 }
-else if `has_label' & `has_labelEn' {
-	// Both exist -- drop the generic one, keep the specific one
-	drop label
-}
-else if !`has_label' & !`has_labelEn' {
-	// Neither exists -- create empty
-	gen labelEnglishen = ""
-}
-
-cap tostring labelEnglishen, replace
-
-if !`has_labelSt' {
-	clonevar labelStata = labelEnglishen
-}
-else {
-	cap tostring labelStata, replace
-}
+if `has_label' & !`has_labelEnglishen' rename label labelEnglishen
+else if `has_label' drop label
+else if !`has_labelEnglishen' gen labelEnglishen = ""
+if !`has_labelStata' gen labelStata = ""
 
 keep `keepvars' labelEnglishen labelStata
 
@@ -487,57 +421,45 @@ if "`missvars'" != "" {
 		"Warning: optional column(s) not found: `missvars'"
 }
 
-// Ensure optional columns exist (as empty) even if missing from instrument
 foreach v in calculation relevant repeat_count {
-	cap confirm variable `v'
+	cap confirm variable `v', exact
 	if _rc gen `v' = ""
 }
 
-// --- String cleaning (single pass) ----------------------------------
-// Dollar signs -> # (prevents Stata macro expansion in labels/notes)
-// Line breaks and double quotes removed
-foreach v of varlist labelEnglishen labelStata relevant repeat_count calculation {
-	replace `v' = subinstr(subinstr(subinstr(subinstr(`v', ///
-		"$", "#", .), char(10), "", .), char(13), "", .), `"""', "", .)
+// Columns with no entries import as numeric; tostring turns them into "."
+foreach v of varlist _all {
+	tostring `v', replace force
+	replace `v' = "" if `v' == "."
 }
 
-// Fill in missing Stata labels with English labels
-replace labelStata = "" if labelStata == "."
-replace labelStata = labelEnglishen if missing(labelStata)
+_cto2_clean_text labelEnglishen labelStata relevant repeat_count calculation
+replace labelStata = labelEnglishen if labelStata == ""
 
-// Standardize type strings
 replace type = strtrim(stritrim(type))
 replace type = subinstr(type, " ", "_", .) ///
 	if inlist(type, "begin group", "end group", "begin repeat", "end repeat")
 
-// Remove dots from variable names
-replace name = subinstr(name, ".", "", .)
-replace name = strtrim(stritrim(name))
+replace name = strtrim(stritrim(subinstr(name, ".", "", .)))
 
-// Split type into type1 (field type) and type2 (value label name)
+// type1 = field type, type2 = choice list (select fields only)
 split type
-// type2 now contains the choice list name for select_one/select_multiple
+cap gen type2 = ""
 
 // --- Question type classification -----------------------------------
 gen preloaded = regexm(calculation, "^pulldata")
 gen note = (type == "note")
 
-// Build regex for numeric calculation detection
 local numeric_formulae index area number round count count-if sum ///
 	sum-if min min-if max max-if distance-between int abs duration
 local regex : subinstr local numeric_formulae " " "|", all
-local regex_pattern "^(?:`regex')\("
-gen numeric_calculate = ustrregexm(calculation, "`regex_pattern'")
+gen numeric_calculate = ustrregexm(calculation, "^(?:`regex')\(")
 
-// Build regex for force overrides
 foreach mac in numeric string {
 	if "``mac''" != "" {
 		local force_regex : subinstr local `mac' " " "|", all
 		gen `mac'_force = ustrregexm(name, "^(?:`force_regex')$")
 	}
-	else {
-		gen `mac'_force = 0
-	}
+	else gen `mac'_force = 0
 }
 
 label define question_type_M ///
@@ -548,60 +470,47 @@ label define question_type_M ///
 gen question_type = .
 label values question_type question_type_M
 
-// String types (including media types)
 replace question_type = 1 if ///
-	inlist(type, "text", "deviceid", "image", "geotrace", "photo", "audit", "text audit") ///
-	| inlist(type, "video", "signature", "barcode", "file") ///
+	inlist(type, "text", "deviceid", "image", "geotrace", "photo", "audit", "text_audit") ///
+	| inlist(type, "video", "signature", "barcode", "file", "text audit") ///
 	| preloaded == 1 ///
-	| (type == "calculate" & numeric_calculate == 0) ///
-	| string_force == 1
-
-// Select one
-replace question_type = 2 if word(type, 1) == "select_one" ///
-	& missing(question_type)
-
-// Select multiple
+	| (type == "calculate" & numeric_calculate == 0)
+replace question_type = 2 if word(type, 1) == "select_one" & missing(question_type)
 replace question_type = 3 if word(type, 1) == "select_multiple"
-
-// Numeric (default for unclassified non-date, non-text types)
-replace question_type = 4 if ///
-	(!inlist(type, "date", "text") & missing(question_type)) ///
-	| numeric_force == 1
-
-// Date
 replace question_type = 5 if inlist(type, "date", "today")
-
-// Datetime
 replace question_type = 6 if inlist(type, "start", "end", "submissiondate")
-
-// GPS
 replace question_type = 7 if type == "geopoint"
-
-// Structural / metadata types
 replace question_type = -111 if ///
 	inlist(type, "begin_group", "end_group", "begin_repeat", "end_repeat")
 replace question_type = -222 if note == 1
-replace question_type = -555 if missing(question_type)
 
-// Warn about unhandled field types, then reclassify as numeric
-count if question_type == -555
-if `r(N)' > 0 {
-	levelsof type if question_type == -555, clean local(unhandled)
-	noisily display as result "Warning: unhandled field types (treated as numeric): `unhandled'"
-	replace question_type = 4 if question_type == -555
+// Anything else is numeric; warn about types cto2 does not recognise
+local known integer decimal range calculate calculate_here hidden ///
+	username caseid phonenumber email simserial subscriberid comments
+gen _known = 0
+foreach t of local known {
+	replace _known = 1 if type == "`t'"
 }
+levelsof type if missing(question_type) & !_known, clean local(unhandled)
+if `"`unhandled'"' != "" {
+	noisily display as result ///
+		"Warning: unhandled field types (treated as numeric): `unhandled'"
+}
+replace question_type = 4 if missing(question_type)
+drop _known
 
-// Warn about or_other fields
+// User overrides win over automatic detection
+replace question_type = 1 if string_force == 1 & question_type > 0
+replace question_type = 4 if numeric_force == 1 & question_type > 0
+
 count if ustrregexm(type, "or_other")
-if `r(N)' > 0 {
+if r(N) > 0 {
 	noisily display as result ///
 		"Warning: or_other fields detected. Auto-generated _other columns need manual handling."
 }
 
-// Drop structural/metadata types
-drop if question_type < -111
+drop if question_type == -222
 
-// Create order variable to preserve instrument ordering
 gen order = _n
 
 end
@@ -745,7 +654,7 @@ frame `qsframe' {
 			local found_example = 0
 			while `j' <= `c(N)' & !`found_example' {
 				local qt = question_type[`j']
-				if `qt' > 0 & `qt' != 7 {
+				if `qt' > 0 & `qt' != 7 & repeat_group[`j'] == `n_repeats' {
 					local found_example = 1
 				}
 				else {
@@ -794,13 +703,6 @@ frame `qsframe' {
 
 // --- Count repetitions from raw data variable names -----------------
 cwf `groupsframe'
-
-// Warn about dynamic repeat_count expressions
-count if ustrregexm(repeat_count, "#\{") & type == 2
-if `r(N)' > 0 {
-	noisily display as result ///
-		"Warning: dynamic repeat_count expressions detected. Reshape dofile may need manual adjustment."
-}
 
 local n_repeats = 0
 count if type == 2
@@ -872,7 +774,7 @@ forvalues i = `c(N)'(-1)1 {
 
 	if type[`i'] != 1 continue
 
-	replace cumulative_con = conditions in `i'
+	replace cumulative_con = cond(conditions != "", "(" + conditions + ")", "") in `i'
 	local w = within[`i']
 	while `w' != 0 {
 		// Find the row for this parent group
@@ -880,9 +782,8 @@ forvalues i = `c(N)'(-1)1 {
 		if "`parent_row'" != "" {
 			local parent_con = conditions[`parent_row']
 			if "`parent_con'" != "" {
-				replace cumulative_con = "`parent_con'" + ///
-					cond(!missing(cumulative_con) & cumulative_con != "", ///
-					" & " + cumulative_con, "") in `i'
+				replace cumulative_con = "(`parent_con')" + ///
+					cond(cumulative_con != "", " and " + cumulative_con, "") in `i'
 			}
 			local w = within[`parent_row']
 		}
@@ -897,16 +798,15 @@ forvalues i = `c(N)'(-1)1 {
 
 	if type[`i'] != 2 continue
 
-	replace cumulative_con = conditions in `i'
+	replace cumulative_con = cond(conditions != "", "(" + conditions + ")", "") in `i'
 	local w = within[`i']
 	while `w' != 0 {
 		levelsof row_n if type == 2 & index == `w', clean local(parent_row)
 		if "`parent_row'" != "" {
 			local parent_con = conditions[`parent_row']
 			if "`parent_con'" != "" {
-				replace cumulative_con = "`parent_con'" + ///
-					cond(!missing(cumulative_con) & cumulative_con != "", ///
-					" & " + cumulative_con, "") in `i'
+				replace cumulative_con = "(`parent_con')" + ///
+					cond(cumulative_con != "", " and " + cumulative_con, "") in `i'
 			}
 			local w = within[`parent_row']
 		}
@@ -917,7 +817,10 @@ forvalues i = `c(N)'(-1)1 {
 }
 
 // --- Apply group conditions back to questions -----------------------
+// Each condition is parenthesised before joining with "and", so that
+// "or" inside a parent condition keeps its meaning
 cwf `qsframe'
+gen byte _wrapped = 0
 
 // Apply non-repeat group conditions
 frame `groupsframe' {
@@ -927,10 +830,12 @@ frame `groupsframe' {
 			local g_idx = index[`i']
 			local g_con = cumulative_con[`i']
 			if "`g_con'" != "" {
-				frame `qsframe': replace relevant = "`g_con'" + ///
-					cond(!missing(relevant) & relevant != "", ///
-					" & " + relevant, "") ///
-					if group == `g_idx'
+				frame `qsframe' {
+					replace relevant = "`g_con'" + ///
+						cond(relevant != "", " and (" + relevant + ")", "") ///
+						if group == `g_idx'
+					replace _wrapped = 1 if group == `g_idx'
+				}
 			}
 		}
 	}
@@ -944,8 +849,8 @@ frame `groupsframe' {
 			local r_con = cumulative_con[`i']
 			if "`r_con'" != "" {
 				frame `qsframe': replace relevant = "`r_con'" + ///
-					cond(!missing(relevant) & relevant != "", ///
-					" & " + relevant, "") ///
+					cond(relevant != "", " and " + ///
+					cond(_wrapped, relevant, "(" + relevant + ")"), "") ///
 					if repeat_group == `r_idx'
 			}
 		}
@@ -954,6 +859,7 @@ frame `groupsframe' {
 
 // --- Build verbose relevance (expand variable references) -----------
 cwf `qsframe'
+drop _wrapped
 clonevar long_relevant = relevant
 
 // Collect the set of variable names referenced in any relevance
@@ -993,75 +899,60 @@ end
 program define _cto2_parse_choices
 
 syntax, choicesframe(string) instname(string) ///
-	dk(integer) other(integer) refused(integer)
+	[dk(string) other(string) refused(string)]
 
 cwf `choicesframe'
 
-// Import choices sheet
 import excel "`instname'", firstrow clear sheet(choices)
 
-// Standardize column name
 cap rename listname list_name
 
-// Handle label column variants (e.g. "label::English (en)" imports as
-// labelEnglishen) -- mirror the survey-sheet fallback logic
-cap confirm variable label
+// Same label-column variants as the survey sheet; -exact- because "label"
+// would otherwise abbreviate to labelStata/labelEnglishen
+cap confirm variable label, exact
 if _rc {
-	cap confirm variable labelStata
-	if !_rc {
-		rename labelStata label
+	local found 0
+	foreach c in labelStata labelEnglishen {
+		cap confirm variable `c', exact
+		if !_rc & !`found' {
+			rename `c' label
+			local found 1
+		}
 	}
-	else {
-		cap confirm variable labelEnglishen
-		if !_rc {
-			rename labelEnglishen label
-		}
-		else {
-			display as error "No 'label' column found in choices sheet."
-			exit 111
-		}
+	if !`found' {
+		display as error "No 'label' column found in choices sheet."
+		exit 111
 	}
 }
 
-// Keep essential columns
 keep list_name name label
 
-// Drop empty rows (replaces: missings dropobs, force)
 egen _n_nonmiss = rownonmiss(_all), strok
 drop if _n_nonmiss == 0
 drop _n_nonmiss
 
-tostring name, replace
+foreach v of varlist _all {
+	tostring `v', replace force
+	replace `v' = "" if `v' == "."
+	replace `v' = subinstr(subinstr(`v', char(10), "", .), char(13), "", .)
+}
 
-// Keep only numeric choice values (drop non-standard labels)
+// Only numeric choice values can become value labels
 drop if !regexm(name, "^[0-9\-]+$")
 
 gen order = _n
 
-// Clone name for potential missing value replacement
+// name1 = value used in -label define- (special missing codes mapped)
 clonevar name1 = name
+if "`dk'" != "" replace name1 = ".d" if name == "`dk'"
+if "`refused'" != "" replace name1 = ".r" if name == "`refused'"
+if "`other'" != "" replace name1 = ".o" if name == "`other'"
 
-// Map special missing value codes
-if `dk' != 1 replace name1 = ".d" if name == "`dk'"
-if `refused' != 1 replace name1 = ".r" if name == "`refused'"
-if `other' != 1 replace name1 = ".o" if name == "`other'"
-
-// SurveyCTO replaces hyphens with underscores in variable names
+// SurveyCTO writes -777 as _777 in select_multiple dummy names
 replace name = subinstr(name, "-", "_", 1)
 
-// Clean strings (single pass)
-replace label = subinstr(label, "$", "#", .)
-replace label = subinstr(label, `"""', "", .)
-replace label = subinstr(label, char(10), "", .)
-replace label = subinstr(label, char(13), "", .)
-
+_cto2_clean_text label
 replace list_name = subinstr(list_name, " ", "", .)
-
-// Clean name values
-foreach var of varlist name name1 {
-	replace `var' = subinstr(`var', char(10), "", .)
-	replace `var' = subinstr(`var', char(13), "", .)
-}
 
 end
 
@@ -1072,7 +963,7 @@ end
 program define _cto2_expand_vars
 
 syntax, qsframe(string) choicesframe(string) groupsframe(string) ///
-	n_repeats(integer) [rename(string) deidvars(string)]
+	n_repeats(integer) [rename(string)]
 
 cwf `qsframe'
 compress
@@ -1084,7 +975,7 @@ clonevar original_name = name
 clonevar desired_varname = name
 
 if "`rename'" != "" {
-	cap confirm variable new_name
+	cap confirm variable new_name, exact
 	if !_rc {
 		replace desired_varname = new_name if !missing(new_name) & new_name != ""
 	}
@@ -1401,7 +1292,7 @@ gen char_command = ///
 // --- Rename command (if applicable) ----------------------------------
 gen rename_command = ""
 if "`rename'" != "" {
-	cap confirm variable new_name
+	cap confirm variable new_name, exact
 	if !_rc {
 		replace rename_command = ///
 			`"cap rename "' + var_stub + ///
@@ -1422,7 +1313,7 @@ replace command = ///
 	"`lbanner'" + "`brek'" + ///
 	"*`tab'" + name + ": " + labelStata + "`brek'" + ///
 	"`lbanner'" + "`brek'" + ///
-	"cap confirm variable " + var_stub + "`brek'" + ///
+	"cap confirm variable " + var_stub + ", exact" + "`brek'" + ///
 	"if !_rc {" + "`brek'" + ///
 	"`tab'" + label_command + "`brek'" + ///
 	"`tab'" + format_command + "`brek'" + ///
@@ -1440,7 +1331,7 @@ replace command = ///
 	"*`tab'" + name + ": " + labelStata + "`brek'" + ///
 	"`lbanner'" + "`brek'" + ///
 	"foreach var in " + vlist + " {" + "`brek'" + ///
-	"`tab'" + "cap confirm variable \`var'" + "`brek'" + ///
+	"`tab'" + "cap confirm variable \`var', exact" + "`brek'" + ///
 	"`tab'" + "if _rc continue" + "`brek'" + ///
 	"`tab'" + label_command + "`brek'" + ///
 	"`tab'" + format_command + "`brek'" + ///
@@ -1463,180 +1354,109 @@ end
 
 program define _cto2_write_import
 
-syntax, qsframe(string) choicesframe(string) ///
+syntax, qsframe(string) choicesframe(string) handle(name) ///
 	dofile(string) dataname(string) instname(string) ///
-	datestyle(string) dk(integer) other(integer) refused(integer) ///
-	[keep(string)]
+	datestyle(string) version(string) want_reshape(integer) ///
+	[dk(string) other(string) refused(string) deidvars(string)]
 
-local brek = char(10)
-local tab = char(9)
-local tab2 = "`tab'`tab'"
-local hbanner = "*" + ("=") * 65
-local lbanner = "*" + ("-") * 65
-local version = max(`c(stata_version)', 17)
+local fh `handle'
+local stata_version = max(`c(stata_version)', 17)
 
-// --- Build value label commands from choices frame ------------------
-frame `choicesframe' {
+file open `fh' using "`dofile'", write text replace
 
-	local labels_counter = 0
-	levelsof list_name, local(choice_lists) clean separate( )
-
-	foreach listo in `choice_lists' {
-
-		local cmd `"label define `listo' ///"'
-		local cmd `"`cmd'`brek'"'
-		levelsof order if list_name == "`listo'", clean local(values)
-		local lvs = `r(r)'
-
-		// Skip lists with non-numeric values
-		if ustrregexm("`values'", "[^0-9\s]+") == 1 continue
-
-		local t = 0
-		foreach row_i in `values' {
-			local ++t
-			local slash "///"
-			local linebreak "`brek'"
-			if `t' == `lvs' {
-				local linebreak
-				local slash
-			}
-			levelsof name1 if order == `row_i', local(vals) clean
-			levelsof label if order == `row_i', local(lab) clean
-			local cmd `"`cmd'`tab'`vals' "`lab'" `slash'`linebreak'"'
-		}
-
-		local ++labels_counter
-		local lab`labels_counter' "`cmd'"
-	}
-}
-
-// --- Open file and write --------------------------------------------
-cap file close myfile
-file open myfile using "`dofile'", write text replace
-
-// Header
-file write myfile ///
+file write `fh' ///
 	"/*" ///
 	_n "Title: Import Dofile for `macval(instname)'" ///
 	_n "Date Created: `c(current_date)'" ///
 	_n "Author: `c(username)'" ///
-	_n "Generated by: cto2 v2.2" ///
+	_n "Generated by: cto2 v`version'" ///
 	_n "Note: This dofile was auto-generated. Edit with care." ///
 	_n "*/" _n(2)
 
-// Setup
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Setup" _n ///
-	"`hbanner'" ///
-	_n(2) "clear" _n "frames reset" _n "version `version'" _n "set more off" ///
-	_n "cap set maxvar 120000" ///
-	_n "cap log close" _n "set trace off" _n "set linesize 200" _n(2)
+_cto2_banner `fh' "Setup"
+file write `fh' "clear" _n "frames reset" _n "version `stata_version'" _n ///
+	"set more off" _n "cap set maxvar 120000" _n(2)
 
-// Macros
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Macros" _n ///
-	"`hbanner'" ///
-	_n(2) ///
-	"local" _tab `"today = date(c(current_date), "DMY")"' _n ///
-	"local" _tab `"todaystr = string(\`today', "%td")"' _n(2)
-
-// Import
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Import" _n ///
-	"`hbanner'" _n(2) ///
+_cto2_banner `fh' "Import"
+file write `fh' ///
 	`"import delimited "`macval(dataname)'", clear bindquote(strict) "' ///
 	`"case(preserve) maxquotedrows(unlimited)"' _n(2)
 
-// Value Labels
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Labels" _n ///
-	"`hbanner'" _n(2)
-
-forvalues i = 1/`labels_counter' {
-	file write myfile `"`lab`i''"' _n(2)
-}
-
-// Variable Cleaning
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Clean" _n ///
-	"`hbanner'" _n(2)
-
-frame `qsframe' {
+// One -label define- per choice list, written in a single sorted pass
+_cto2_banner `fh' "Labels"
+frame `choicesframe' {
+	drop if list_name == ""
+	sort list_name order
 	forvalues i = 1/`c(N)' {
-		file write myfile (command[`i']) _n(2)
+		local first = (`i' == 1) | (list_name[`i'] != list_name[`i' - 1])
+		local last = (`i' == _N) | (list_name[`i'] != list_name[`i' + 1])
+		if `first' file write `fh' "label define " (list_name[`i']) " ///" _n
+		file write `fh' _tab (name1[`i']) `" ""' (label[`i']) `"""' ///
+			(cond(`last', "", " ///")) _n
+		if `last' file write `fh' _n
 	}
 }
 
-// System Variables
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Survey Version" _n ///
-	"`hbanner'" ///
-	_n(2) `"destring formdef_version, replace"' _n ///
-	`"label variable formdef_version "survey version""' _n(2)
-
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Survey Unique ID" _n ///
-	"`hbanner'" ///
-	_n(2) `"cap rename KEY key"' _n ///
-	`"label variable key "survey uid""' _n(2)
-
-// Submission Date
-file write myfile ///
-	"`hbanner'" ///
-	_n "* 	Submission Date" _n ///
-	"`hbanner'" ///
-	_n(2) `"cap rename SubmissionDate submissiondate"' _n ///
-	`"tempvar date"' _n ///
-	`"clonevar \`date' = submissiondate"' _n ///
-	`"cap replace submissiondate = "" "' _n ///
-	`"if _rc replace submissiondate = ."' _n ///
-	`"destring submissiondate, replace"' _n
-
-if "`datestyle'" == "YMD" {
-	file write myfile ///
-		`"replace submissiondate = clock(\`date', "YMDhms", 2030)"' _n
-}
-else {
-	file write myfile ///
-		`"replace submissiondate = clock(\`date', "`datestyle'hms", 2030)"' _n
+_cto2_banner `fh' "Clean"
+frame `qsframe' {
+	forvalues i = 1/`c(N)' {
+		file write `fh' (command[`i']) _n(2)
+	}
 }
 
-file write myfile ///
-	`"cap format submissiondate %tc"' _n ///
+_cto2_banner `fh' "Survey Version"
+file write `fh' "cap destring formdef_version, replace" _n ///
+	`"cap label variable formdef_version "survey version""' _n(2)
+
+_cto2_banner `fh' "Survey Unique ID"
+file write `fh' "cap rename KEY key" _n `"label variable key "survey uid""' _n(2)
+
+_cto2_banner `fh' "Submission Date"
+file write `fh' "cap rename SubmissionDate submissiondate" _n ///
+	"cap confirm string variable submissiondate" _n ///
+	"if !_rc {" _n ///
+	_tab `"gen double __cto2_t = clock(submissiondate, "`datestyle'hms", 2030)"' _n ///
+	_tab "order __cto2_t, after(submissiondate)" _n ///
+	_tab "drop submissiondate" _n ///
+	_tab "rename __cto2_t submissiondate" _n ///
+	"}" _n ///
+	"cap format submissiondate %tc" _n ///
 	`"cap label variable submissiondate "time of survey submission""' _n(2)
 
-// Missing Values
 local mv
 local sep
-if `dk' != 1 {
-	local mv `dk' = .d
+foreach pair in "dk .d" "refused .r" "other .o" {
+	gettoken opt code : pair
+	if "``opt''" == "" continue
+	local mv `mv'`sep'``opt'' =`code'
 	local sep " \ "
 }
-if `refused' != 1 {
-	local mv `mv'`sep'`refused' = .r
-	if "`sep'" == "" local sep " \ "
-}
-if `other' != 1 {
-	local mv `mv'`sep'`other' = .o
-}
-
 if "`mv'" != "" {
-	file write myfile ///
-		"`hbanner'" ///
-		_n "* 	Replacing Missing Values" _n ///
-		"`hbanner'" _n(2) ///
-		`"mvdecode _all, mv(`mv')"' _n(2) ///
-		`"cap drop __*"'
+	_cto2_banner `fh' "Replacing Missing Values"
+	file write `fh' "mvdecode _all, mv(`mv')" _n(2)
 }
 
-file close myfile
+// With a reshape dofile, identifying variables are dropped there instead
+if !`want_reshape' & "`deidvars'" != "" {
+	_cto2_banner `fh' "De-identification"
+	file write `fh' "foreach v in `deidvars' {" _n ///
+		_tab "cap confirm variable \`v', exact" _n ///
+		_tab "if !_rc drop \`v'" _n "}" _n
+}
+
+file close `fh'
+
+end
+
+*===============================================================================
+*	Helper: section banner in a generated dofile
+*===============================================================================
+
+program define _cto2_banner
+
+args fh title
+local hbanner = "*" + ("=") * 65
+file write `fh' "`hbanner'" _n "*" _tab "`title'" _n "`hbanner'" _n(2)
 
 end
 
@@ -1646,9 +1466,9 @@ end
 
 program define _cto2_write_reshape
 
-syntax, qsframe(string) groupsframe(string) ///
+syntax, qsframe(string) groupsframe(string) handle(name) ///
 	reshapefile(string) instname(string) ///
-	savefolder(string) n_repeats(integer) ///
+	savefolder(string) n_repeats(integer) version(string) ///
 	[frgetvars(string) deidvars(string) keep(string)]
 
 local brek = char(10)
@@ -1707,20 +1527,20 @@ frame `qsframe' {
 }
 
 // --- Open file and write header -------------------------------------
-cap file close myfile2
-file open myfile2 using "`reshapefile'", write text replace
+local fh `handle'
+file open `fh' using "`reshapefile'", write text replace
 
-file write myfile2 ///
+file write `fh' ///
 	"/*" ///
 	_n "Title: Reshape Dofile for `file_short'" ///
 	_n "Date Created: `c(current_date)'" ///
 	_n "Author: `c(username)'" ///
-	_n "Generated by: cto2 v2.2" ///
+	_n "Generated by: cto2 v`version'" ///
 	_n "Note: This dofile was auto-generated. Edit with care." ///
 	_n "*/" _n(3)
 
 // Variable list macros
-file write myfile2 ///
+file write `fh' ///
 	"`hbanner'" ///
 	_n "* 	Handy Macros" _n ///
 	"`hbanner'" _n(2) ///
@@ -1728,7 +1548,7 @@ file write myfile2 ///
 	"*	Reshapable Variables" _n ///
 	"`lbanner'" _n(2)
 
-file write myfile2 `"local varlist_0 `varlist_0'"' _n(2)
+file write `fh' `"local varlist_0 `varlist_0'"' _n(2)
 
 frame `groupsframe' {
 	forvalues i = 1/`c(N)' {
@@ -1736,14 +1556,14 @@ frame `groupsframe' {
 		local idx = index[`i']
 		local reps = repetitions[`i']
 		if `reps' != 0 {
-			file write myfile2 "local shape_`idx' `shapelist_`idx''" _n(2)
-			file write myfile2 "local varlist_`idx' `varlist_`idx''" _n(2)
+			file write `fh' "local shape_`idx' `shapelist_`idx''" _n(2)
+			file write `fh' "local varlist_`idx' `varlist_`idx''" _n(2)
 		}
 	}
 }
 
 // --- Reshape section ------------------------------------------------
-file write myfile2 ///
+file write `fh' ///
 	"`hbanner'" ///
 	_n "* 	Reshaping" _n ///
 	"`hbanner'" ///
@@ -1752,7 +1572,7 @@ file write myfile2 ///
 	`"local frgetvars `frgetvars'"'
 
 if "`deidvars'" != "" {
-	file write myfile2 _n `"local deidvars `deidvars'"'
+	file write `fh' _n `"local deidvars `deidvars'"'
 }
 
 // --- Write reshape commands for each repeat group -------------------
@@ -1783,7 +1603,7 @@ frame `groupsframe' {
 				local prev_key "key"
 				local regex `""(_)\b", "_@""'
 
-				file write myfile2 ///
+				file write `fh' ///
 					_n(2) ///
 					"`hbanner'" _n ///
 					"*	Reshape to level of '`target_desc''" _n ///
@@ -1791,11 +1611,14 @@ frame `groupsframe' {
 					`"local reshape_vars \`shape_`rg_idx''"' _n ///
 					"foreach var in \`reshape_vars' {" _n ///
 					_tab `"local stub_var = ustrregexra("\`var'", "(`lab_regex')\$", "")"' _n ///
-					_tab `"local stub_vars \`stub_var'"' _n ///
-					_tab "cap local X_\`stub_var' : variable label \`var'1" _n ///
-					_tab "cap local L_\`stub_var': value label \`var'1" _n ///
-					"}" _n(2) ///
-					"local stub_vars : list uniq stub_vars"
+					_tab "cap ds \`var'*" _n ///
+					_tab "foreach cand in \`r(varlist)' {" _n ///
+					_tab _tab `"if !ustrregexm("\`cand'", "^\`var'[0-9]+\$") continue"' _n ///
+					_tab _tab "local X_\`stub_var' : variable label \`cand'" _n ///
+					_tab _tab "local L_\`stub_var' : value label \`cand'" _n ///
+					_tab _tab "continue, break" _n ///
+					_tab "}" _n ///
+					"}"
 			}
 			else {
 
@@ -1833,7 +1656,7 @@ frame `groupsframe' {
 			local to_name = name[`to']
 			local to_key `to_name'_key
 
-			file write myfile2 ///
+			file write `fh' ///
 				_n(2) ///
 				"`lbanner'" _n ///
 				"*	Reshape to level of '`to_desc'' from '`prev_desc''" _n ///
@@ -1844,9 +1667,9 @@ frame `groupsframe' {
 			if `k' == `layers_nested' {
 
 				// Use ds instead of findregex (dependency removed)
-				file write myfile2 ///
+				file write `fh' ///
 					`"preserve"' _n(2) ///
-					`"local regex_stubs = ustrregexra(strtrim(stritrim("\`shape_`rg_idx''")), " ", "|", .)"' _n ///
+					`"local regex_stubs = ustrregexra(strtrim(stritrim("\`shape_`rg_idx''")), " ", "|")"' _n ///
 					`"local reshaped_vars"' _n ///
 					`"ds *"' _n ///
 					`"foreach _v in \`r(varlist)' {"' _n ///
@@ -1858,7 +1681,7 @@ frame `groupsframe' {
 			}
 
 			// Reshape long + rename trailing underscores (Stata 17 syntax)
-			file write myfile2 ///
+			file write `fh' ///
 				"reshape long \`reshape_vars', i(`all_keys') j(`to_key')" _n ///
 				`"rename *_ *"' _n
 
@@ -1867,23 +1690,26 @@ frame `groupsframe' {
 			if `k' == 0 {
 
 				// Drop empty obs (replaces missings dropobs)
-				file write myfile2 ///
-					`"local reshape_vars = ustrregexra("\`reshape_vars'", "_@", "", .)"' _n ///
+				file write `fh' ///
+					`"local reshape_vars = ustrregexra("\`reshape_vars'", "_@", "")"' _n ///
 					"frame put \`reshape_vars' `all_keys', into(`target_name')" _n ///
 					"cwf `target_name'" _n ///
 					`"egen _n_nonmiss = rownonmiss(\`reshape_vars'), strok"' _n ///
 					`"drop if _n_nonmiss == 0"' _n ///
 					`"drop _n_nonmiss"' _n ///
 					"isid `all_keys'" _n(2) ///
-					`"foreach var of varlist \`varlist_`rg_idx'' {"' _n(2) ///
+					"ds" _n ///
+					"local present \`r(varlist)'" _n ///
+					"local keepvars : list varlist_`rg_idx' & present" _n ///
+					`"foreach var of local keepvars {"' _n ///
 					_tab `"cap label variable \`var' "\`X_\`var''""' _n ///
-					_tab `"cap label values \`var' "\`L_\`var''""' _n(2) ///
-					"}" _n(2) ///
-					"keep \`varlist_`rg_idx'' \`added_vars' `all_keys'" _n(2) ///
+					_tab `"cap label values \`var' \`L_\`var''"' _n ///
+					"}" _n ///
+					"keep \`keepvars' `all_keys'" _n(2) ///
 					`"frame survey: restore"' _n(2)
 
 				// frget from parent frames
-				file write myfile2 ///
+				file write `fh' ///
 					`"local j = 0"' _n ///
 					`"foreach frame in `previous_frames' {"' _n(2) ///
 					_tab `"local ++j"' _n ///
@@ -1892,9 +1718,9 @@ frame `groupsframe' {
 					_tab `"if "\`frgetvars'" != "" {"' _n(2) ///
 					_tab _tab `"local toget"' _n ///
 					_tab _tab `"foreach var in \`frgetvars' {"' _n(2) ///
-					_tab _tab _tab `"cap confirm variable \`var'"' _n ///
+					_tab _tab _tab `"cap confirm variable \`var', exact"' _n ///
 					_tab _tab _tab `"if !_rc continue"' _n(2) ///
-					_tab _tab _tab `"frame \`frame': cap confirm variable \`var'"' _n ///
+					_tab _tab _tab `"frame \`frame': cap confirm variable \`var', exact"' _n ///
 					_tab _tab _tab `"if !_rc local toget \`toget' \`var'"' _n(2) ///
 					_tab _tab "}" _n(2) ///
 					_tab _tab `"if "\`toget'" != "" {"' _n(2) ///
@@ -1904,7 +1730,7 @@ frame `groupsframe' {
 					_tab _tab "}" _n(2) _tab "}" _n(2) "}" _n(2)
 
 				// Save
-				file write myfile2 "compress" _n ///
+				file write `fh' "compress" _n ///
 					`"label data "`target_desc' data from `file_short'""' _n ///
 					`"save "`macval(savefolder)'/`target_name'.dta", replace"' _n(2) ///
 					"cwf survey" _n ///
@@ -1915,15 +1741,19 @@ frame `groupsframe' {
 }
 
 // Survey-level save
-file write myfile2 _n(2) ///
+file write `fh' _n(2) ///
 	"`hbanner'" ///
 	_n "* 	Survey-Level" _n ///
 	"`hbanner'" _n(2) ///
-	`"keep \`varlist_0' key submissiondate formdef_version `keep'"' _n ///
+	"ds" _n ///
+	"local present \`r(varlist)'" _n ///
+	"local keepvars \`varlist_0' key submissiondate formdef_version `keep'" _n ///
+	"local keepvars : list keepvars & present" _n ///
+	"keep \`keepvars'" _n ///
 	"compress" _n ///
 	`"label data "survey-level data from `file_short'""' _n ///
-	`"save "`macval(savefolder)'/survey.dta", replace"'
+	`"save "`macval(savefolder)'/survey.dta", replace"' _n
 
-file close myfile2
+file close `fh'
 
 end
