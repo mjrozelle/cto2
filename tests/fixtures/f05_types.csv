@@ -1,0 +1,4 @@
+SubmissionDate,start,enum,phone,a,b,consent,calc_prod,calc_id,calc_if,calc_zero,calc_round,gps-Latitude,gps-Longitude,gps-Altitude,gps-Accuracy,r_calc_1,r_num_1,r_val_1,r_calc_2,r_num_2,r_val_2,formdef_version,KEY
+06/11/2026 10:00:00,06/11/2026 09:00:00,Aminata,076123456,2,3,1,6,23,big,007,2,8.48,-13.23,-777,4.5,4,6,1,x,6,2,2611061,uuid:e1
+06/11/2026 11:00:00,06/11/2026 10:00:00,Musa,088000111,777,1,-777,777,7771,big,777,777,8.40,-13.20,50,3.0,1554,2331,777,,,,2611061,uuid:e2
+06/11/2026 12:00:00,06/11/2026 11:00:00,Fatmata,,1,1,0,1,11,small,1,1,8.41,-13.21,51,3.5,2,3,-777,,,,2611061,uuid:e3

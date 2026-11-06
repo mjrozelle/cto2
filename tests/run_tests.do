@@ -273,6 +273,118 @@ if !`rc' {
 }
 
 *-------------------------------------------------------------------------------
+*	f05_types: autotype, several dk codes, pii/meta/calc roles
+*-------------------------------------------------------------------------------
+
+cap noi cto2, instname("$T/fixtures/f05_types.xlsx") ///
+	dataname("$T/fixtures/f05_types.csv") dofile("$T/out/f05_import.do") ///
+	reshapefile("$T/out/f05_reshape.do") savefolder("$T/out/f05") ///
+	autotype dk(-777 777) refused(-999) replace
+local rc = _rc
+_t "f05 cto2 runs" : assert `rc' == 0
+
+if !`rc' {
+	cap noi do "$T/out/f05_import.do"
+	_t "f05 import dofile runs" : assert _rc == 0
+	_t "f05 arithmetic calculate numeric" : confirm numeric variable calc_prod
+	_t "f05 concat calculate stays string" : confirm string variable calc_id
+	_t "f05 if() calculate with text stays string" : confirm string variable calc_if
+	_t "f05 leading zero keeps calculate string" : assert calc_zero[1] == "007"
+	_t "f05 round() calculate numeric" : confirm numeric variable calc_round
+	_t "f05 mixed repeat calculate string in every instance" : ///
+		confirm string variable r_calc_1 r_calc_2
+	_t "f05 numeric repeat calculate" : confirm numeric variable r_num_1 r_num_2
+	_t "f05 second dk code recoded" : assert a[2] == .d & r_val_1[2] == .d
+	_t "f05 first dk code recoded" : assert consent[2] == .d & r_val_1[3] == .d
+	_t "f05 autotyped calculate recoded" : assert calc_prod[2] == .d
+	_t "f05 gps altitude not recoded" : assert gpsAltitude[1] == -777
+	_t "f05 formdef_version untouched" : assert formdef_version[1] == 2611061
+	_t "f05 text field keeps leading zero" : assert phone[1] == "076123456"
+	_t "f05 decimals kept in double precision" : assert gpsLatitude[1] == 8.48
+	_t "f05 column not in instrument numeric" : confirm numeric variable formdef_version
+	cap ds, has(char cto2_pii)
+	_t "f05 pii tagged" : assert "`r(varlist)'" == "enum"
+	_t "f05 meta tagged" : assert "`: char start[cto2_meta]'" == "1" ///
+		& "`: char submissiondate[cto2_meta]'" == "1"
+	_t "f05 calculate tagged" : assert "`: char calc_prod[cto2_calc]'" == "1"
+	cap noi do "$T/out/f05_reshape.do"
+	_t "f05 reshape dofile runs" : assert _rc == 0
+	cap use "$T/out/f05/r1.dta", clear
+	if !_rc {
+		_t "f05 r1 N" : assert _N == 4
+		_t "f05 r1 types" : confirm string variable r_calc
+		_t "f05 r1 numeric calculate" : confirm numeric variable r_num
+		_t "f05 r1 chars survive reshape" : assert "`: char r_calc[cto2_calc]'" == "1"
+	}
+	else _t "f05 r1.dta saved" : error 601
+	use "$T/out/f05/survey_metadata.dta", clear
+	_t "f05 metadata auto_numeric" : assert auto_numeric == (inlist(name, "calc_prod", "calc_if", "calc_zero", "r_calc", "r_num"))
+	_t "f05 metadata pii" : assert pii == (name == "enum")
+	_golden f05_import.do `update'
+	_golden f05_reshape.do `update'
+}
+
+* without autotype, calculates keep the old string typing
+cap noi cto2, instname("$T/fixtures/f05_types.xlsx") ///
+	dataname("$T/fixtures/f05_types.csv") dofile("$T/out/f05b_import.do") replace
+cap noi do "$T/out/f05b_import.do"
+_t "f05 calculate string without autotype" : confirm string variable calc_prod
+
+*-------------------------------------------------------------------------------
+*	f06_clean: corrections, keepif, duplicates, gpsnames, pii in repeats
+*-------------------------------------------------------------------------------
+
+cap noi cto2, instname("$T/fixtures/f06_clean.xlsx") ///
+	dataname("\${T}/fixtures/f06_clean.csv") dofile("$T/out/f06_import.do") ///
+	reshapefile("$T/out/f06_reshape.do") savefolder("$T/out/f06") ///
+	corrections("\${T}/fixtures/f06_corrections.csv") keepif(consent == 1) ///
+	duplicates(first) dupby(uid) gpsnames(_lat _lon _alt _acc) dk(-777) replace
+local rc = _rc
+_t "f06 cto2 runs" : assert `rc' == 0
+
+if !`rc' {
+	cap noi do "$T/out/f06_import.do"
+	_t "f06 import dofile runs" : assert _rc == 0
+	_t "f06 N after corrections, keepif, duplicates" : assert _N == 4
+	_t "f06 first duplicate kept" : assert key[1] == "uuid:f1" & key[2] == "uuid:f3"
+	cap assert key != "uuid:f2" & key != "uuid:f5"
+	_t "f06 later duplicate and DROP row removed" : assert _rc == 0
+	_t "f06 missing uid not treated as duplicate" : assert uid[4] == "" & key[4] == "uuid:f6"
+	_t "f06 condition correction applied before keepif" : assert consent[2] == 1
+	_t "f06 string correction" : assert hhname[3] == "Kadie"
+	_t "f06 numeric correction; text value rejected" : assert k_age_1[3] == 6
+	_t "f06 extended missing correction" : assert loc_alt[4] == .d
+	_t "f06 gpsnames" : confirm numeric variable loc_lat loc_lon loc_alt loc_acc
+	_t "f06 pii char" : assert "`: char hhname[cto2_pii]'" == "1"
+	cap noi do "$T/out/f06_reshape.do"
+	_t "f06 reshape dofile runs" : assert _rc == 0
+	cap use "$T/out/f06/kids.dta", clear
+	if !_rc {
+		_t "f06 kids N (children of dropped submissions gone)" : assert _N == 5
+		_t "f06 kids pii char" : assert "`: char k_name[cto2_pii]'" == "1"
+	}
+	else _t "f06 kids.dta saved" : error 601
+	cap use "$T/out/f06/survey.dta", clear
+	if !_rc _t "f06 survey gps renamed" : confirm variable loc_lat
+	_golden f06_import.do `update'
+	_golden f06_reshape.do `update'
+}
+
+cap noi cto2, instname("$T/fixtures/f06_clean.xlsx") ///
+	dataname("$T/fixtures/f06_clean.csv") dofile("$T/out/f06b_import.do") ///
+	keepif(uid != "A4") duplicates(flag) dupby(uid) replace
+local rc = _rc
+_t "f06b cto2 runs" : assert `rc' == 0
+if !`rc' {
+	cap noi do "$T/out/f06b_import.do"
+	_t "f06b import dofile runs" : assert _rc == 0
+	_t "f06b keepif with a string condition" : assert _N == 5
+	_t "f06b duplicates flagged in submission order" : ///
+		assert cto2_dup == cond(key == "uuid:f1", 1, cond(key == "uuid:f2", 2, 0))
+	_t "f06b order of the export kept" : assert key[1] == "uuid:f1" & key[3] == "uuid:f3"
+}
+
+*-------------------------------------------------------------------------------
 
 di _n as result "cto2 tests finished: $cto2_fail failure(s)"
 log close cto2tests

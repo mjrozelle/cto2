@@ -10,6 +10,10 @@ exports used by run_tests.do. No real survey data is involved.
 	f03_edge     no select fields, empty relevant column, special characters
 	             in question text, dk/refused codes, refused code of 1
 	f04_flat_repeat  a single repeat group with no nesting
+	f05_types    calculate typing (autotype), several dk codes, pii column,
+	             metadata/calculate roles
+	f06_clean    corrections CSV, keepif(), duplicates(), gpsnames() with a
+	             repeat group
 
 Usage: do tests/make_fixtures.do   (from the repo root)
 */
@@ -195,6 +199,91 @@ file open `fh' using "`fx'/f04_flat_repeat.csv", write text replace
 file write `fh' "SubmissionDate,village,v_done_1,v_people_1,v_done_2,v_people_2,formdef_version,KEY" _n
 file write `fh' "06/11/2026 10:00:00,Bo,1,12,0,3,2611061,uuid:d1" _n
 file write `fh' "06/11/2026 11:00:00,Kenema,1,8,,,2611061,uuid:d2" _n
+file close `fh'
+
+*-------------------------------------------------------------------------------
+*	f05_types
+*-------------------------------------------------------------------------------
+
+clear
+input str30 type str20 name str40 label str40 calculation str5 pii
+	"start"            "start"      "Survey start"   ""                              ""
+	"text"             "enum"       "Enumerator"     ""                              "yes"
+	"text"             "phone"      "Phone number"   ""                              ""
+	"integer"          "a"          "A"              ""                              ""
+	"integer"          "b"          "B"              ""                              ""
+	"select_one yesno" "consent"    "Consent"        ""                              ""
+	"calculate"        "calc_prod"  ""               "#{a} * #{b}"                   ""
+	"calculate"        "calc_id"    ""               "concat(#{a}, #{b})"            ""
+	"calculate"        "calc_if"    ""               "if(#{a} > 1, 'big', 'small')"  ""
+	"calculate"        "calc_zero"  ""               "#{a} + 0"                      ""
+	"calculate"        "calc_round" ""               "round(#{a}, 0)"                ""
+	"geopoint"         "gps"        "Location"       ""                              ""
+	"begin repeat"     "r1"         "Rows"           ""                              ""
+	"calculate"        "r_calc"     ""               "#{a} * 2"                      ""
+	"calculate"        "r_num"      ""               "#{a} * 3"                      ""
+	"integer"          "r_val"      "Row value"      ""                              ""
+	"end repeat"       ""           ""               ""                              ""
+end
+_fx_dollar
+foreach v of varlist _all {
+	label variable `v' "`v'"
+}
+export excel using "`fx'/f05_types.xlsx", sheet("survey", replace) firstrow(varlabels)
+_fx_choices "`fx'/f05_types.xlsx" `choices'
+
+* calc_zero has a leading zero in row 1, r_calc_2 holds text: both stay string.
+* 777 is a second dk code; GPS altitude -777 must not be recoded.
+file open `fh' using "`fx'/f05_types.csv", write text replace
+file write `fh' "SubmissionDate,start,enum,phone,a,b,consent,calc_prod,calc_id,calc_if,calc_zero,calc_round,gps-Latitude,gps-Longitude,gps-Altitude,gps-Accuracy,r_calc_1,r_num_1,r_val_1,r_calc_2,r_num_2,r_val_2,formdef_version,KEY" _n
+file write `fh' "06/11/2026 10:00:00,06/11/2026 09:00:00,Aminata,076123456,2,3,1,6,23,big,007,2,8.48,-13.23,-777,4.5,4,6,1,x,6,2,2611061,uuid:e1" _n
+file write `fh' "06/11/2026 11:00:00,06/11/2026 10:00:00,Musa,088000111,777,1,-777,777,7771,big,777,777,8.40,-13.20,50,3.0,1554,2331,777,,,,2611061,uuid:e2" _n
+file write `fh' "06/11/2026 12:00:00,06/11/2026 11:00:00,Fatmata,,1,1,0,1,11,small,1,1,8.41,-13.21,51,3.5,2,3,-777,,,,2611061,uuid:e3" _n
+file close `fh'
+
+*-------------------------------------------------------------------------------
+*	f06_clean
+*-------------------------------------------------------------------------------
+
+clear
+input str30 type str20 name str40 label str5 pii
+	"text"             "uid"     "Respondent ID"  ""
+	"text"             "hhname"  "Household head" "1"
+	"select_one yesno" "consent" "Consent"        ""
+	"geopoint"         "loc"     "Location"       ""
+	"begin repeat"     "kids"    "Children"       ""
+	"text"             "k_name"  "Child name"     "1"
+	"integer"          "k_age"   "Child age"      ""
+	"end repeat"       ""        ""               ""
+end
+foreach v of varlist _all {
+	label variable `v' "`v'"
+}
+export excel using "`fx'/f06_clean.xlsx", sheet("survey", replace) firstrow(varlabels)
+_fx_choices "`fx'/f06_clean.xlsx" `choices'
+
+* f1/f2: same uid A1 (f2 later); f3: no consent (corrected to 1 by condition);
+* f4: corrected; f5: dropped by corrections; f6: missing uid
+file open `fh' using "`fx'/f06_clean.csv", write text replace
+file write `fh' "SubmissionDate,uid,hhname,consent,loc-Latitude,loc-Longitude,loc-Altitude,loc-Accuracy,k_name_1,k_age_1,k_name_2,k_age_2,formdef_version,KEY" _n
+file write `fh' "06/11/2026 10:00:00,A1,Sorie,1,8.1,-13.1,10,3,Ali,5,Ama,7,2611061,uuid:f1" _n
+file write `fh' "06/11/2026 11:00:00,A1,Sorie,1,8.1,-13.1,10,3,Ali,5,,,2611061,uuid:f2" _n
+file write `fh' "06/11/2026 09:00:00,A2,Hawa,0,8.2,-13.2,11,4,Ola,3,,,2611061,uuid:f3" _n
+file write `fh' "06/11/2026 12:00:00,A3,Kadi,1,8.3,-13.3,12,5,Isa,5,,,2611061,uuid:f4" _n
+file write `fh' "06/11/2026 13:00:00,A4,Test,1,8.4,-13.4,13,6,Tom,1,,,2611061,uuid:f5" _n
+file write `fh' "06/11/2026 14:00:00,,Musu,1,8.5,-13.5,14,7,Eli,2,,,2611061,uuid:f6" _n
+file close `fh'
+
+file open `fh' using "`fx'/f06_corrections.csv", write text replace
+file write `fh' "key,variable,new_value,condition,reason" _n
+file write `fh' "uuid:f4,k_age_1,6,,typo" _n
+file write `fh' "uuid:f4,hhname,Kadie,,spelling" _n
+file write `fh' "uuid:f9,k_age_1,3,,unmatched key" _n
+file write `fh' "uuid:f4,nosuchvar,1,,missing variable" _n
+file write `fh' "uuid:f4,k_age_1,abc,,text for a numeric variable" _n
+file write `fh' "uuid:f5,DROP,,,test submission" _n
+file write `fh' `",consent,1,"uid == ""A2""",condition row"' _n
+file write `fh' "uuid:f6,loc_alt,.d,,extended missing" _n
 file close `fh'
 
 di as result "Fixtures written to `fx'/"

@@ -108,3 +108,19 @@ These are based on a read-only survey of `cto2_hfc`, `cto2_dummy` and `cto2_inst
 - **Optional.**
   - SurveyCTO API download and decryption. This touches credentials and identified data, so it is the user's call.
   - Coding of "other, specify" answers.
+
+## F. M1 outcome: v2.5.0 (branch `m1-import`)
+
+| Feature | Option | Default behaviour changed? |
+|---|---|---|
+| Every CSV column read as text, then typed by the instrument; columns not in the instrument are destringed when every value is numeric | none | **Yes.** This fixes two old bugs, both reproduced: text fields lost leading zeros (phone `076123456` became `"76123456"`), and decimals were stored as float (`1.123456789` became `1.123457`). |
+| Missing-value recoding limited to instrument numeric fields (`[cto2_mv]`), with several codes per type allowed | `dk(-777 777)` etc. | **Yes.** GPS components, select_multiple indicators and columns not in the instrument are no longer recoded. |
+| Calculate fields typed from their data | `autotype` | No (opt-in). Turning it on changes the types downstream code expects. |
+| Role characteristics `[cto2_pii]`, `[cto2_meta]`, `[cto2_calc]`, kept through the reshape; metadata columns `pii`, `role_meta`, `role_calc`, `auto_numeric` | optional `pii` column in the instrument | Additive only |
+| Corrections CSV in the same layout as `SASSO_code/corrections/` (key, variable, new_value, condition, reason; `DROP` rows) | `corrections()` | Opt-in |
+| Filtering and de-duplication before the reshape | `keepif()`, `duplicates()`, `dupby()` | Opt-in |
+| Geopoint suffixes | `gpsnames()` | Opt-in |
+
+- **Tests.** Fixtures f05 and f06 were added. The suite passes 126 of 126 checks.
+- **Real-instrument benchmark.** Run with synthetic blank CSVs on the maize household and land forms and the SASSO baseline. All three run end to end. Variable names and labels are identical to v2.4.0; storage types and display formats differ only because the data are blank. Runtimes are unchanged. Values on real exports have not been tested.
+- **Not built: `prefix()`.** The maize 32-character problem arises at the construct stage (`frget *, prefix()`, `maize_code/ado/prefix_safe.ado`), not at import, so an import option would not remove that code. A standalone `cto2_prefix` (shorten deterministically and keep the original name in a char) belongs with M2's `cto2_meta`.

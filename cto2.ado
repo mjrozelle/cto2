@@ -1,6 +1,6 @@
 *! cto2.ado - Stata module to import and minimally clean SurveyCTO data
 *! Author: Michael Rozelle <michael.rozelle@wur.nl>
-*! Version 2.4.0  Modified:  November 2026
+*! Version 2.5.0  Modified:  November 2026
 
 // Drop all cto2 programs so that -run cto2.ado- redefines them during development
 cap program drop cto2
@@ -14,6 +14,7 @@ cap program drop _cto2_build_commands
 cap program drop _cto2_write_import
 cap program drop _cto2_write_reshape
 cap program drop _cto2_banner
+cap program drop _cto2_write_corrections
 
 *===============================================================================
 *	Main Program
@@ -32,19 +33,25 @@ syntax, ///
 	SAVEfolder(string) /// filepath to the folder where all datasets should be saved
 	FRGETVARS(namelist) /// variables you want to copy downstream to all reshaped datasets
 	DEIDVARS(namelist) /// variables that identify respondents and need to be removed
-	DK(numlist integer max=1) /// value used to indicate "don't know" responses
-	OTHER(numlist integer max=1) /// value used to indicate "other (specify)" responses
-	REFUSED(numlist integer max=1) /// value used to indicate "refused to answer" responses
+	DK(numlist integer) /// value(s) used to indicate "don't know" responses
+	OTHER(numlist integer) /// value(s) used to indicate "other (specify)" responses
+	REFUSED(numlist integer) /// value(s) used to indicate "refused to answer" responses
 	RENAME /// use if you have filled in the "new_name" column and wish to rename variables
 	REPLACE /// use to replace existing dofiles
 	NUMERIC(namelist) /// use to force specific variables to be read as numeric
 	STRING(namelist) /// use to force specific variables to be read as string
 	KEEP(namelist) /// use to "keep" survey-level variables generated outside the immediate survey
+	AUTOtype /// type calculate fields from their data at import
+	CORRections(string) /// CSV of corrections (key, variable, new_value[, condition])
+	KEEPIF(string asis) /// keep only submissions meeting this condition
+	DUPlicates(string) /// first, last or flag: handling of duplicate submissions
+	DUPBY(namelist) /// variables identifying a respondent for duplicates() (default key)
+	GPSnames(namelist min=4 max=4) /// suffixes for latitude, longitude, altitude, accuracy
 	CODEBOOK] // export a CSV codebook to savefolder
 
 version 17
 
-local cto2_version 2.4.0
+local cto2_version 2.5.0
 
 if "`iso'" != "" & "`american'" != "" {
 	display as error "Options {bf:iso} and {bf:american} are mutually exclusive."
@@ -55,6 +62,16 @@ if "`american'" != "" local datestyle "MDY"
 if "`iso'" != "" local datestyle "YMD"
 
 local want_reshape = ("`reshapefile'" != "")
+
+if "`duplicates'" != "" & !inlist("`duplicates'", "first", "last", "flag") {
+	display as error "Option {bf:duplicates()} must be {bf:first}, {bf:last} or {bf:flag}."
+	exit 198
+}
+if "`dupby'" != "" & "`duplicates'" == "" {
+	display as error "Option {bf:dupby()} requires {bf:duplicates()}."
+	exit 198
+}
+if "`duplicates'" != "" & "`dupby'" == "" local dupby key
 
 // frget would copy identifying variables back into the repeat datasets
 local leaked : list frgetvars & deidvars
@@ -74,6 +91,7 @@ capture noisily quietly {
 		instname("`instname'") dataname("`dataname'") dofile("`dofile'") ///
 		reshapefile("`reshapefile'") savefolder("`savefolder'") ///
 		dk("`dk'") other("`other'") refused("`refused'") ///
+		corrections("`corrections'") ///
 		`replace' `codebook' want_reshape(`want_reshape')
 
 	tempname qs rawdata
@@ -89,7 +107,7 @@ capture noisily quietly {
 	noisily display as text "Parsing survey instrument..."
 
 	_cto2_parse_survey, ///
-		qsframe(`qs') instname("`instname'") ///
+		qsframe(`qs') instname("`instname'") `autotype' ///
 		rename("`rename'") string("`string'") numeric("`numeric'")
 
 	frame `qs': count if question_type > 0
@@ -130,14 +148,13 @@ capture noisily quietly {
 
 	_cto2_expand_vars, ///
 		qsframe(`qs') choicesframe(`choices') ///
-		groupsframe(`groups') ///
+		groupsframe(`groups') gpsnames("`gpsnames'") ///
 		rename("`rename'") n_repeats(`n_repeats')
 
 	noisily display as text "Building cleaning commands..."
 
 	_cto2_build_commands, ///
-		qsframe(`qs') datestyle("`datestyle'") ///
-		rename("`rename'")
+		qsframe(`qs') datestyle("`datestyle'")
 
 	// --- Save metadata ---------------------------------------------------
 	if "`savefolder'" != "" {
@@ -154,8 +171,8 @@ capture noisily quietly {
 			foreach v in vlist desired_vlist shape_vlist label_command ///
 				format_command values_command notes_command char_command ///
 				var_stub num_vars string_force numeric_force ///
-				note repeat_count type name numeric_calculate ///
-				rename_command {
+				note repeat_count type name numeric_calculate string_calculate ///
+				rename_command mv_eligible {
 				cap drop `v'
 			}
 			cap drop __*
@@ -217,6 +234,10 @@ capture noisily quietly {
 			cap label variable original_type ///
 				"variable type, as specified in instrument"
 			cap label variable preloaded "preloaded variable"
+			cap label variable pii "flagged in the instrument's pii column"
+			cap label variable role_meta "SurveyCTO metadata field"
+			cap label variable role_calc "calculate field"
+			cap label variable auto_numeric "calculate typed from its data at import"
 			label variable command "import dofile command for this variable"
 			cap label variable var_uid "variable unique ID"
 
@@ -248,6 +269,8 @@ capture noisily quietly {
 		instname("`instname'") datestyle("`datestyle'") ///
 		dk("`dk'") other("`other'") refused("`refused'") ///
 		deidvars("`deidvars'") want_reshape(`want_reshape') ///
+		corrections("`macval(corrections)'") keepif(`macval(keepif)') ///
+		duplicates("`duplicates'") dupby("`dupby'") ///
 		version(`cto2_version')
 
 	noisily display as text "  Created: `dofile'"
@@ -298,10 +321,11 @@ program define _cto2_validate
 syntax, instname(string) dataname(string) dofile(string) ///
 	want_reshape(integer) ///
 	[reshapefile(string) savefolder(string) dk(string) other(string) ///
-	refused(string) REPLACE CODEBOOK]
+	refused(string) corrections(string) REPLACE CODEBOOK]
 
 confirm file "`instname'"
 confirm file "`dataname'"
+if "`corrections'" != "" confirm file "`corrections'"
 
 foreach f in dofile reshapefile {
 	if "``f''" == "" continue
@@ -379,7 +403,7 @@ end
 program define _cto2_parse_survey
 
 syntax, qsframe(string) instname(string) ///
-	[rename(string) string(string) numeric(string)]
+	[rename(string) string(string) numeric(string) AUTOtype]
 
 cwf `qsframe'
 
@@ -408,6 +432,11 @@ foreach v in calculation relevant repeat_count `rencheck' {
 	if _rc local missvars `missvars' `v'
 	else local keepvars `keepvars' `v'
 }
+
+// Optional, non-standard column flagging personally identifying fields
+cap confirm variable pii, exact
+if _rc gen pii = ""
+local keepvars `keepvars' pii
 
 // Label columns: "label", "label::English(en)" (-> labelEnglishen) and
 // "label::Stata" (-> labelStata), in any combination. -exact- matters:
@@ -448,6 +477,10 @@ replace type = subinstr(type, " ", "_", .) ///
 
 replace name = strtrim(stritrim(subinstr(name, ".", "", .)))
 
+gen byte _pii = !inlist(lower(strtrim(pii)), "", "0", "no", "false")
+drop pii
+rename _pii pii
+
 // type1 = field type, type2 = choice list (select fields only)
 split type
 cap gen type2 = ""
@@ -460,6 +493,23 @@ local numeric_formulae index area number round count count-if sum ///
 	sum-if min min-if max max-if distance-between int abs duration
 local regex : subinstr local numeric_formulae " " "|", all
 gen numeric_calculate = ustrregexm(calculation, "^(?:`regex')\(")
+
+// Formulae that always return text; a leading quote is a string literal
+local string_formulae concat substr substring join selected-at jr:choice-name ///
+	string uuid format-date format-date-time lower upper trim linebreak ///
+	choice-label plug-in-metadata
+local regex : subinstr local string_formulae " " "|", all
+gen string_calculate = ustrregexm(calculation, "^\s*(?:(?:`regex')\(|')")
+
+// Everything else (arithmetic, if(), coalesce(), ...) can return either, so
+// with -autotype- the import dofile decides from the data
+gen byte auto_numeric = "`autotype'" != "" & type == "calculate" ///
+	& !numeric_calculate & !string_calculate & !preloaded & calculation != ""
+
+gen byte role_meta = inlist(type, "start", "end", "today", "deviceid", ///
+	"subscriberid", "simserial", "phonenumber", "username") ///
+	| inlist(type, "caseid", "audit", "text_audit", "text audit", "comments")
+gen byte role_calc = inlist(type, "calculate", "calculate_here")
 
 foreach mac in numeric string {
 	if "``mac''" != "" {
@@ -509,6 +559,7 @@ drop _known
 // User overrides win over automatic detection
 replace question_type = 1 if string_force == 1 & question_type > 0
 replace question_type = 4 if numeric_force == 1 & question_type > 0
+replace auto_numeric = 0 if string_force == 1 | numeric_force == 1
 
 count if ustrregexm(type, "or_other")
 if r(N) > 0 {
@@ -765,9 +816,12 @@ gen order = _n
 
 // name1 = value used in -label define- (special missing codes mapped)
 clonevar name1 = name
-if "`dk'" != "" replace name1 = ".d" if name == "`dk'"
-if "`refused'" != "" replace name1 = ".r" if name == "`refused'"
-if "`other'" != "" replace name1 = ".o" if name == "`other'"
+foreach pair in "dk .d" "refused .r" "other .o" {
+	gettoken opt code : pair
+	foreach c of local `opt' {
+		replace name1 = strtrim("`code'") if name == "`c'"
+	}
+}
 
 // SurveyCTO writes -777 as _777 in select_multiple dummy names
 replace name = subinstr(name, "-", "_", 1)
@@ -784,7 +838,7 @@ end
 program define _cto2_expand_vars
 
 syntax, qsframe(string) choicesframe(string) groupsframe(string) ///
-	n_repeats(integer) [rename(string)]
+	n_repeats(integer) [rename(string) gpsnames(string)]
 
 cwf `qsframe'
 compress
@@ -845,7 +899,15 @@ expand 4 if question_type == 7
 bysort order: replace within_order = _n if question_type == 7
 gen _part = word("Accuracy Latitude Longitude Altitude", within_order) ///
 	if question_type == 7
-replace desired_varname = desired_varname + _part if question_type == 7
+if "`gpsnames'" != "" {
+	// gpsnames() lists suffixes as latitude longitude altitude accuracy
+	gen _suffix = word("`: word 4 of `gpsnames''" + " " + ///
+		"`: word 1 of `gpsnames''" + " " + "`: word 2 of `gpsnames''" + " " + ///
+		"`: word 3 of `gpsnames''", within_order) if question_type == 7
+	replace desired_varname = desired_varname + _suffix if question_type == 7
+	drop _suffix
+}
+else replace desired_varname = desired_varname + _part if question_type == 7
 replace name = name + _part if question_type == 7
 replace labelStata = labelStata + ": " + _part if question_type == 7
 drop _part
@@ -945,7 +1007,7 @@ end
 
 program define _cto2_build_commands
 
-syntax, qsframe(string) datestyle(string) [rename(string)]
+syntax, qsframe(string) datestyle(string)
 
 cwf `qsframe'
 
@@ -953,11 +1015,20 @@ local brek = char(10)
 local tab = char(9)
 local lbanner = "*" + ("-") * 65
 
-gen format_command = ""
-replace format_command = ///
+gen _tostring = ///
 	"cap tostring " + var_stub + ", replace" + "`brek'" + ///
-	`"cap replace "' + var_stub + `" = "" if "' + var_stub + `" == ".""' ///
-	if question_type == 1 | (question_type == 3 & within_order == 1)
+	`"cap replace "' + var_stub + `" = "" if "' + var_stub + `" == ".""'
+gen format_command = ""
+replace format_command = _tostring ///
+	if (question_type == 1 & !auto_numeric) | (question_type == 3 & within_order == 1)
+// autotype: the decision (cto2_num) is made once per field, before the block
+replace format_command = ///
+	"if \`cto2_num' cap destring " + var_stub + ", replace" + "`brek'" + ///
+	"else {" + "`brek'" + ///
+	"`tab'" + subinstr(_tostring, "`brek'", "`brek'`tab'", .) + "`brek'" + ///
+	"}" ///
+	if auto_numeric
+drop _tostring
 replace format_command = "cap destring " + var_stub + ", replace" ///
 	if inlist(question_type, 2, 4, 7) | (question_type == 3 & within_order > 1)
 
@@ -991,21 +1062,25 @@ gen char_command = ///
 	cond(labelEnglishen != "", "cap char " + var_stub + "[qtext] " + labelEnglishen + "`brek'", "") + ///
 	cond(relevant != "", "cap char " + var_stub + "[logic] " + relevant + "`brek'" + ///
 		"cap char " + var_stub + "[verbose_logic] " + long_relevant + "`brek'", "") + ///
-	"cap char " + var_stub + "[preloaded] " + cond(preloaded == 1, "1", "0")
+	"cap char " + var_stub + "[preloaded] " + cond(preloaded == 1, "1", "0") + ///
+	cond(pii, "`brek'cap char " + var_stub + "[cto2_pii] 1", "") + ///
+	cond(role_meta, "`brek'cap char " + var_stub + "[cto2_meta] 1", "") + ///
+	cond(role_calc, "`brek'cap char " + var_stub + "[cto2_calc] 1", "")
 
+// Fields whose numeric values may carry dk/refused/other codes
+gen byte mv_eligible = inlist(question_type, 2, 4) | auto_numeric
+replace char_command = char_command + "`brek'cap char " + var_stub + "[cto2_mv] 1" ///
+	if mv_eligible
+
+// rename option (new_name column) or gpsnames(); in a repeat loop only the
+// stem changes: name_1_2 -> new_1_2
 gen rename_command = ""
-if "`rename'" != "" {
-	cap confirm variable new_name, exact
-	if !_rc {
-		replace rename_command = "rename " + var_stub + " " + desired_varname ///
-			if num_vars == 1 & new_name != "" & new_name != name
-		// In a repeat loop only the stem changes: name_1_2 -> new_1_2
-		replace rename_command = ///
-			`"cap rename \`var' \`=ustrregexrf("\`var'", "^"' + name + ///
-			`"", ""' + desired_varname + `"")'"' ///
-			if num_vars > 1 & new_name != "" & new_name != name
-	}
-}
+replace rename_command = "rename " + var_stub + " " + desired_varname ///
+	if num_vars == 1 & desired_varname != name
+replace rename_command = ///
+	`"cap rename \`var' \`=ustrregexrf("\`var'", "^"' + name + ///
+	`"", ""' + desired_varname + `"")'"' ///
+	if num_vars > 1 & desired_varname != name
 
 // --- Assemble one block per variable ------------------------------------
 gen body = format_command + "`brek'" + label_command + ///
@@ -1017,6 +1092,19 @@ gen body = format_command + "`brek'" + label_command + ///
 gen command = "`lbanner'" + "`brek'" + ///
 	"*`tab'" + name + ": " + labelStata + "`brek'" + ///
 	"`lbanner'" + "`brek'"
+
+// autotype: numeric only if every instance parses, has no leading zero (IDs)
+// and is short enough for double precision. All repeat instances get the
+// same type so that -reshape- can stack them.
+replace command = command + ///
+	"local cto2_num 1" + "`brek'" + ///
+	"foreach var in " + vlist + " {" + "`brek'" + ///
+	"`tab'cap confirm string variable \`var', exact" + "`brek'" + ///
+	"`tab'if _rc continue" + "`brek'" + ///
+	"`tab'" + `"cap assert real(\`var') < . & !ustrregexm(\`var', "^-?0[0-9]") & ustrlen(\`var') < 16 if strtrim(\`var') != """' + "`brek'" + ///
+	"`tab'if _rc local cto2_num 0" + "`brek'" + ///
+	"}" + "`brek'" ///
+	if auto_numeric
 
 replace command = command + ///
 	"cap confirm variable " + var_stub + ", exact" + "`brek'" + ///
@@ -1046,7 +1134,8 @@ program define _cto2_write_import
 syntax, qsframe(string) choicesframe(string) handle(name) ///
 	dofile(string) dataname(string) instname(string) ///
 	datestyle(string) version(string) want_reshape(integer) ///
-	[dk(string) other(string) refused(string) deidvars(string)]
+	[dk(string) other(string) refused(string) deidvars(string) ///
+	corrections(string) keepif(string asis) duplicates(string) dupby(string)]
 
 local fh `handle'
 local stata_version = max(`c(stata_version)', 17)
@@ -1069,7 +1158,7 @@ file write `fh' "clear" _n "frames reset" _n "version `stata_version'" _n ///
 _cto2_banner `fh' "Import"
 file write `fh' ///
 	`"import delimited "`macval(dataname)'", clear bindquote(strict) "' ///
-	`"case(preserve) maxquotedrows(unlimited)"' _n(2)
+	`"case(preserve) maxquotedrows(unlimited) stringcols(_all)"' _n(2)
 
 // One -label define- per choice list, written in a single sorted pass
 _cto2_banner `fh' "Labels"
@@ -1095,7 +1184,8 @@ frame `qsframe' {
 
 _cto2_banner `fh' "Survey Version"
 file write `fh' "cap destring formdef_version, replace" _n ///
-	`"cap label variable formdef_version "survey version""' _n(2)
+	`"cap label variable formdef_version "survey version""' _n ///
+	"cap char formdef_version[cto2_meta] 1" _n(2)
 
 _cto2_banner `fh' "Survey Unique ID"
 file write `fh' "cap rename KEY key" _n `"label variable key "survey uid""' _n(2)
@@ -1110,7 +1200,25 @@ file write `fh' "cap rename SubmissionDate submissiondate" _n ///
 	_tab "rename __cto2_t submissiondate" _n ///
 	"}" _n ///
 	"cap format submissiondate %tc" _n ///
-	`"cap label variable submissiondate "time of survey submission""' _n(2)
+	`"cap label variable submissiondate "time of survey submission""' _n ///
+	"cap char submissiondate[cto2_meta] 1" _n(2)
+
+// Every column is read as text so that leading zeros and decimal precision
+// survive; instrument fields were typed above, the rest (e.g. repeat _count
+// columns) become numeric where every value is. Instrument fields all carry
+// the [preloaded] char.
+_cto2_banner `fh' "Columns Not in the Instrument"
+file write `fh' "cap ds, not(char preloaded)" _n ///
+	"if !_rc {" _n ///
+	_tab "foreach v in \`r(varlist)' {" _n ///
+	_tab _tab "cap destring \`v', replace" _n ///
+	_tab "}" _n ///
+	"}" _n(2)
+
+if "`corrections'" != "" {
+	_cto2_banner `fh' "Corrections"
+	_cto2_write_corrections `fh' `"`macval(corrections)'"'
+}
 
 local mv
 local sep
@@ -1121,8 +1229,41 @@ foreach pair in "dk .d" "refused .r" "other .o" {
 	local sep " \ "
 }
 if "`mv'" != "" {
+	// Only fields tagged by the instrument as numeric or select_one
 	_cto2_banner `fh' "Replacing Missing Values"
-	file write `fh' "mvdecode _all, mv(`mv')" _n(2)
+	file write `fh' "cap ds, has(char cto2_mv)" _n ///
+		"if !_rc {" _n ///
+		_tab "cap ds \`r(varlist)', has(type numeric)" _n ///
+		_tab "if !_rc mvdecode \`r(varlist)', mv(`mv')" _n ///
+		"}" _n(2)
+}
+
+if `"`keepif'"' != "" {
+	_cto2_banner `fh' "Submissions to Keep"
+	file write `fh' `"keep if `macval(keepif)'"' _n(2)
+}
+
+if "`duplicates'" != "" {
+	_cto2_banner `fh' "Duplicate Submissions"
+	local nomiss : subinstr local dupby " " ", ", all
+	file write `fh' "gen long __cto2_row = _n" _n ///
+		"local cto2_order key" _n ///
+		"cap confirm variable submissiondate, exact" _n ///
+		"if !_rc local cto2_order submissiondate key" _n ///
+		"bysort `dupby' (\`cto2_order'): gen __cto2_n = cond(missing(`nomiss'), 1, _N)" _n ///
+		"count if __cto2_n > 1" _n ///
+		`"display as text "duplicates on `dupby': \`r(N)' submissions in duplicated groups""' _n
+	if "`duplicates'" == "first" {
+		file write `fh' "by `dupby': drop if __cto2_n > 1 & _n > 1" _n
+	}
+	else if "`duplicates'" == "last" {
+		file write `fh' "by `dupby': drop if __cto2_n > 1 & _n < _N" _n
+	}
+	else {
+		file write `fh' "by `dupby': gen cto2_dup = cond(__cto2_n > 1, _n, 0)" _n ///
+			`"label variable cto2_dup "order among duplicate submissions on `dupby' (0 = unique)""' _n
+	}
+	file write `fh' "sort __cto2_row" _n "drop __cto2_n __cto2_row" _n(2)
 }
 
 // With a reshape dofile, identifying variables are dropped there instead
@@ -1146,6 +1287,84 @@ program define _cto2_banner
 args fh title
 local hbanner = "*" + ("=") * 65
 file write `fh' "`hbanner'" _n "*" _tab "`title'" _n "`hbanner'" _n(2)
+
+end
+
+*===============================================================================
+*	Helper: corrections block in the import dofile
+*===============================================================================
+
+// Same CSV layout as a hand-kept corrections log: key, variable, new_value,
+// optional condition (an if-expression used instead of key) and any other
+// columns (reason, ...), applied in file order. variable == "DROP" drops the
+// matching submissions. Rows that match nothing, name a missing variable or
+// give text for a numeric variable are reported, never applied.
+program define _cto2_write_corrections
+
+args fh path
+
+file write `fh' ///
+	"tempname cto2_corr" _n ///
+	"frame create \`cto2_corr'" _n ///
+	"frame \`cto2_corr' {" _n ///
+	_tab `"import delimited "`macval(path)'", clear stringcols(_all) varnames(1) bindquote(strict)"' _n ///
+	_tab "foreach col in key variable new_value {" _n ///
+	_tab _tab "confirm variable \`col', exact" _n ///
+	_tab "}" _n ///
+	_tab "cap confirm variable condition, exact" _n ///
+	_tab `"if _rc gen condition = """' _n ///
+	_tab "local cto2_ncorr = _N" _n ///
+	"}" _n ///
+	"local cto2_applied 0" _n ///
+	"local cto2_dropped 0" _n ///
+	"local cto2_skipped 0" _n ///
+	"forvalues i = 1/\`cto2_ncorr' {" _n ///
+	_tab "frame \`cto2_corr' {" _n ///
+	_tab _tab "local cto2_k = strtrim(key[\`i'])" _n ///
+	_tab _tab "local cto2_v = strtrim(variable[\`i'])" _n ///
+	_tab _tab "local cto2_nv = new_value[\`i']" _n ///
+	_tab _tab "local cto2_if = condition[\`i']" _n ///
+	_tab "}" _n ///
+	_tab `"if \`"\`cto2_if'"' == "" {"' _n ///
+	_tab _tab `"if "\`cto2_k'" == "" {"' _n ///
+	_tab _tab _tab `"display as error "  corrections row \`i': no key or condition""' _n ///
+	_tab _tab _tab "local ++cto2_skipped" _n ///
+	_tab _tab _tab "continue" _n ///
+	_tab _tab "}" _n ///
+	_tab _tab `"local cto2_if \`"key == "\`cto2_k'""'"' _n ///
+	_tab "}" _n ///
+	_tab "qui count if \`cto2_if'" _n ///
+	_tab "if r(N) == 0 {" _n ///
+	_tab _tab `"display as error "  corrections row \`i': no matching submission""' _n ///
+	_tab _tab "local ++cto2_skipped" _n ///
+	_tab _tab "continue" _n ///
+	_tab "}" _n ///
+	_tab `"if "\`cto2_v'" == "DROP" {"' _n ///
+	_tab _tab "drop if \`cto2_if'" _n ///
+	_tab _tab "local ++cto2_dropped" _n ///
+	_tab _tab "continue" _n ///
+	_tab "}" _n ///
+	_tab "cap confirm variable \`cto2_v', exact" _n ///
+	_tab "if _rc {" _n ///
+	_tab _tab `"display as error "  corrections row \`i': variable \`cto2_v' not found""' _n ///
+	_tab _tab "local ++cto2_skipped" _n ///
+	_tab _tab "continue" _n ///
+	_tab "}" _n ///
+	_tab "cap confirm string variable \`cto2_v', exact" _n ///
+	_tab `"if !_rc qui replace \`cto2_v' = \`"\`cto2_nv'"' if \`cto2_if'"' _n ///
+	_tab "else {" _n ///
+	_tab _tab `"local cto2_val = cond(ustrregexm(\`"\`cto2_nv'"', "^\.[a-z]?\$"), "\`cto2_nv'", strtrim(string(real(\`"\`cto2_nv'"'), "%21.0g")))"' _n ///
+	_tab _tab `"if "\`cto2_val'" == "." & !inlist(strtrim(\`"\`cto2_nv'"'), "", ".") {"' _n ///
+	_tab _tab _tab `"display as error "  corrections row \`i': \`cto2_v' is numeric but the new value is not""' _n ///
+	_tab _tab _tab "local ++cto2_skipped" _n ///
+	_tab _tab _tab "continue" _n ///
+	_tab _tab "}" _n ///
+	_tab _tab "qui replace \`cto2_v' = \`cto2_val' if \`cto2_if'" _n ///
+	_tab "}" _n ///
+	_tab "local ++cto2_applied" _n ///
+	"}" _n ///
+	"frame drop \`cto2_corr'" _n ///
+	`"display as text "corrections: \`cto2_applied' applied, \`cto2_dropped' drop rows, \`cto2_skipped' skipped (of \`cto2_ncorr')""' _n(2)
 
 end
 
@@ -1329,7 +1548,7 @@ _cto2_banner `fh' "Survey-Level"
 file write `fh' ///
 	"ds" _n ///
 	"local present \`r(varlist)'" _n ///
-	"local keepvars \`varlist_0' key submissiondate formdef_version `keep'" _n ///
+	"local keepvars \`varlist_0' key submissiondate formdef_version cto2_dup `keep'" _n ///
 	"local keepvars : list keepvars & present" _n ///
 	"keep \`keepvars'" _n ///
 	"compress" _n ///

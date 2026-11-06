@@ -3,7 +3,7 @@
 // DO NOT FORGET to update the version of the package, if changed!
 // for more information visit http://github.com/haghish/github
 
-make cto2, replace toc pkg readme version(2.4.0)                             ///
+make cto2, replace toc pkg readme version(2.5.0)                             ///
      license("Academic Free License v3.0")                                   ///
      author("Michael Rozelle")                                               ///
      affiliation("Wageningen University and Research")                       ///
