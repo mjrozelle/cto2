@@ -45,15 +45,12 @@ label define yesno ///
 *-----------------------------------------------------------------
 cap confirm variable hhname, exact
 if !_rc {
-	label variable hhname "Household head"
 	cap tostring hhname, replace
-cap replace hhname = "" if hhname == "."
+	cap replace hhname = "" if hhname == "."
+	label variable hhname "Household head"
 	cap notes hhname: Household head
-cap notes hhname: relevance conditions: 
 	cap char hhname[qtext] Household head
-cap char hhname[logic] 
-cap char hhname[verbose_logic] 
-cap char hhname[preloaded] 0
+	cap char hhname[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -61,14 +58,11 @@ cap char hhname[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable n_members, exact
 if !_rc {
-	label variable n_members "Number of members"
 	cap destring n_members, replace
+	label variable n_members "Number of members"
 	cap notes n_members: Number of members
-cap notes n_members: relevance conditions: 
 	cap char n_members[qtext] Number of members
-cap char n_members[logic] 
-cap char n_members[verbose_logic] 
-cap char n_members[preloaded] 0
+	cap char n_members[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -76,14 +70,11 @@ cap char n_members[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable missing_top, exact
 if !_rc {
-	label variable missing_top "Not in export"
 	cap destring missing_top, replace
+	label variable missing_top "Not in export"
 	cap notes missing_top: Not in export
-cap notes missing_top: relevance conditions: 
 	cap char missing_top[qtext] Not in export
-cap char missing_top[logic] 
-cap char missing_top[verbose_logic] 
-cap char missing_top[preloaded] 0
+	cap char missing_top[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -92,15 +83,12 @@ cap char missing_top[preloaded] 0
 foreach var in m_name_1 m_name_2 m_name_3 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Member name"
 	cap tostring `var', replace
-cap replace `var' = "" if `var' == "."
+	cap replace `var' = "" if `var' == "."
+	label variable `var' "Member name"
 	cap notes `var': Member name
-cap notes `var': relevance conditions: 
 	cap char `var'[qtext] Member name
-cap char `var'[logic] 
-cap char `var'[verbose_logic] 
-cap char `var'[preloaded] 0
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -109,14 +97,11 @@ cap char `var'[preloaded] 0
 foreach var in m_age_1 m_age_2 m_age_3 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Member age"
 	cap destring `var', replace
+	label variable `var' "Member age"
 	cap notes `var': Member age
-cap notes `var': relevance conditions: 
 	cap char `var'[qtext] Member age
-cap char `var'[logic] 
-cap char `var'[verbose_logic] 
-cap char `var'[preloaded] 0
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -125,15 +110,15 @@ cap char `var'[preloaded] 0
 foreach var in m_crops_1 m_crops_2 m_crops_3 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Member crops"
 	cap tostring `var', replace
-cap replace `var' = "" if `var' == "."
+	cap replace `var' = "" if `var' == "."
+	label variable `var' "Member crops"
 	cap notes `var': Member crops
-cap notes `var': relevance conditions: #{m_age}>10
+	cap notes `var': relevance conditions: #{m_age}>10
 	cap char `var'[qtext] Member crops
-cap char `var'[logic] #{m_age}>10
-cap char `var'[verbose_logic] 'Member age'>10
-cap char `var'[preloaded] 0
+	cap char `var'[logic] #{m_age}>10
+	cap char `var'[verbose_logic] 'Member age'>10
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -142,14 +127,14 @@ cap char `var'[preloaded] 0
 foreach var in m_crops_1_1 m_crops_1_2 m_crops_1_3 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "#{m_crops}: Maize"
 	cap destring `var', replace
+	label variable `var' "#{m_crops}: Maize"
 	cap notes `var': Member crops
-cap notes `var': relevance conditions: #{m_age}>10
+	cap notes `var': relevance conditions: #{m_age}>10
 	cap char `var'[qtext] Member crops
-cap char `var'[logic] #{m_age}>10
-cap char `var'[verbose_logic] 'Member age'>10
-cap char `var'[preloaded] 0
+	cap char `var'[logic] #{m_age}>10
+	cap char `var'[verbose_logic] 'Member age'>10
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -158,14 +143,14 @@ cap char `var'[preloaded] 0
 foreach var in m_crops_2_1 m_crops_2_2 m_crops_2_3 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "#{m_crops}: Rice"
 	cap destring `var', replace
+	label variable `var' "#{m_crops}: Rice"
 	cap notes `var': Member crops
-cap notes `var': relevance conditions: #{m_age}>10
+	cap notes `var': relevance conditions: #{m_age}>10
 	cap char `var'[qtext] Member crops
-cap char `var'[logic] #{m_age}>10
-cap char `var'[verbose_logic] 'Member age'>10
-cap char `var'[preloaded] 0
+	cap char `var'[logic] #{m_age}>10
+	cap char `var'[verbose_logic] 'Member age'>10
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -174,14 +159,14 @@ cap char `var'[preloaded] 0
 foreach var in m_crops__555_1 m_crops__555_2 m_crops__555_3 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "#{m_crops}: Other"
 	cap destring `var', replace
+	label variable `var' "#{m_crops}: Other"
 	cap notes `var': Member crops
-cap notes `var': relevance conditions: #{m_age}>10
+	cap notes `var': relevance conditions: #{m_age}>10
 	cap char `var'[qtext] Member crops
-cap char `var'[logic] #{m_age}>10
-cap char `var'[verbose_logic] 'Member age'>10
-cap char `var'[preloaded] 0
+	cap char `var'[logic] #{m_age}>10
+	cap char `var'[verbose_logic] 'Member age'>10
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -190,15 +175,12 @@ cap char `var'[preloaded] 0
 foreach var in m_missing_1 m_missing_2 m_missing_3 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Not in export"
 	cap tostring `var', replace
-cap replace `var' = "" if `var' == "."
+	cap replace `var' = "" if `var' == "."
+	label variable `var' "Not in export"
 	cap notes `var': Not in export
-cap notes `var': relevance conditions: 
 	cap char `var'[qtext] Not in export
-cap char `var'[logic] 
-cap char `var'[verbose_logic] 
-cap char `var'[preloaded] 0
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -207,15 +189,15 @@ cap char `var'[preloaded] 0
 foreach var in pc_crop_1_1 pc_crop_2_1 pc_crop_1_2 pc_crop_2_2 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Crop on plot"
 	cap destring `var', replace
+	label variable `var' "Crop on plot"
 	cap label values `var' crops
 	cap notes `var': Crop on plot
-cap notes `var': relevance conditions: (#{n_members}>0)
+	cap notes `var': relevance conditions: (#{n_members}>0)
 	cap char `var'[qtext] Crop on plot
-cap char `var'[logic] (#{n_members}>0)
-cap char `var'[verbose_logic] ('Number of members'>0)
-cap char `var'[preloaded] 0
+	cap char `var'[logic] (#{n_members}>0)
+	cap char `var'[verbose_logic] ('Number of members'>0)
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -224,14 +206,14 @@ cap char `var'[preloaded] 0
 foreach var in pc_yield_1_1 pc_yield_2_1 pc_yield_1_2 pc_yield_2_2 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Crop yield"
 	cap destring `var', replace
+	label variable `var' "Crop yield"
 	cap notes `var': Crop yield
-cap notes `var': relevance conditions: (#{n_members}>0)
+	cap notes `var': relevance conditions: (#{n_members}>0)
 	cap char `var'[qtext] Crop yield
-cap char `var'[logic] (#{n_members}>0)
-cap char `var'[verbose_logic] ('Number of members'>0)
-cap char `var'[preloaded] 0
+	cap char `var'[logic] (#{n_members}>0)
+	cap char `var'[verbose_logic] ('Number of members'>0)
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -240,14 +222,14 @@ cap char `var'[preloaded] 0
 foreach var in plot_size_1 plot_size_2 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Plot size"
 	cap destring `var', replace
+	label variable `var' "Plot size"
 	cap notes `var': Plot size
-cap notes `var': relevance conditions: (#{n_members}>0)
+	cap notes `var': relevance conditions: (#{n_members}>0)
 	cap char `var'[qtext] Plot size
-cap char `var'[logic] (#{n_members}>0)
-cap char `var'[verbose_logic] ('Number of members'>0)
-cap char `var'[preloaded] 0
+	cap char `var'[logic] (#{n_members}>0)
+	cap char `var'[verbose_logic] ('Number of members'>0)
+	cap char `var'[preloaded] 0
 }
 
 *=================================================================

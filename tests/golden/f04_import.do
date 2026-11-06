@@ -45,15 +45,12 @@ label define yesno ///
 *-----------------------------------------------------------------
 cap confirm variable village, exact
 if !_rc {
-	label variable village "Village name"
 	cap tostring village, replace
-cap replace village = "" if village == "."
+	cap replace village = "" if village == "."
+	label variable village "Village name"
 	cap notes village: Village name
-cap notes village: relevance conditions: 
 	cap char village[qtext] Village name
-cap char village[logic] 
-cap char village[verbose_logic] 
-cap char village[preloaded] 0
+	cap char village[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -62,15 +59,12 @@ cap char village[preloaded] 0
 foreach var in v_done_1 v_done_2 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "Visit completed"
 	cap destring `var', replace
+	label variable `var' "Visit completed"
 	cap label values `var' yesno
 	cap notes `var': Visit completed
-cap notes `var': relevance conditions: 
 	cap char `var'[qtext] Visit completed
-cap char `var'[logic] 
-cap char `var'[verbose_logic] 
-cap char `var'[preloaded] 0
+	cap char `var'[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -79,14 +73,11 @@ cap char `var'[preloaded] 0
 foreach var in v_people_1 v_people_2 {
 	cap confirm variable `var', exact
 	if _rc continue
-	label variable `var' "People present"
 	cap destring `var', replace
+	label variable `var' "People present"
 	cap notes `var': People present
-cap notes `var': relevance conditions: 
 	cap char `var'[qtext] People present
-cap char `var'[logic] 
-cap char `var'[verbose_logic] 
-cap char `var'[preloaded] 0
+	cap char `var'[preloaded] 0
 }
 
 *=================================================================

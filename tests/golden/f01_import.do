@@ -45,20 +45,18 @@ label define yesno ///
 *-----------------------------------------------------------------
 cap confirm variable start, exact
 if !_rc {
+	cap confirm string variable start
+	if !_rc {
+		gen double __cto2_t = clock(start, "DMYhms", 2030)
+		order __cto2_t, after(start)
+		drop start
+		rename __cto2_t start
+	}
+	format start %tc
 	label variable start "Survey start"
-	tempvar date
-clonevar `date' = start
-cap replace start = ""
-if _rc replace start = .
-destring start, replace
-cap replace start = clock(`date', "DMYhms", 2030) if !missing(`date')
-format start %tc
 	cap notes start: Survey start
-cap notes start: relevance conditions: 
 	cap char start[qtext] Survey start
-cap char start[logic] 
-cap char start[verbose_logic] 
-cap char start[preloaded] 0
+	cap char start[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -66,20 +64,18 @@ cap char start[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable end, exact
 if !_rc {
+	cap confirm string variable end
+	if !_rc {
+		gen double __cto2_t = clock(end, "DMYhms", 2030)
+		order __cto2_t, after(end)
+		drop end
+		rename __cto2_t end
+	}
+	format end %tc
 	label variable end "Survey end"
-	tempvar date
-clonevar `date' = end
-cap replace end = ""
-if _rc replace end = .
-destring end, replace
-cap replace end = clock(`date', "DMYhms", 2030) if !missing(`date')
-format end %tc
 	cap notes end: Survey end
-cap notes end: relevance conditions: 
 	cap char end[qtext] Survey end
-cap char end[logic] 
-cap char end[verbose_logic] 
-cap char end[preloaded] 0
+	cap char end[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -87,20 +83,18 @@ cap char end[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable today, exact
 if !_rc {
+	cap confirm string variable today
+	if !_rc {
+		gen long __cto2_t = date(today, "DMY", 2030)
+		order __cto2_t, after(today)
+		drop today
+		rename __cto2_t today
+	}
+	format today %td
 	label variable today "Today"
-	tempvar date
-clonevar `date' = today
-cap replace today = ""
-if _rc replace today = .
-destring today, replace
-cap replace today = date(`date', "DMY", 2030) if !missing(`date')
-format today %td
 	cap notes today: Today
-cap notes today: relevance conditions: 
 	cap char today[qtext] Today
-cap char today[logic] 
-cap char today[verbose_logic] 
-cap char today[preloaded] 0
+	cap char today[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -108,15 +102,12 @@ cap char today[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable enum, exact
 if !_rc {
-	label variable enum "Enumerator name"
 	cap tostring enum, replace
-cap replace enum = "" if enum == "."
+	cap replace enum = "" if enum == "."
+	label variable enum "Enumerator name"
 	cap notes enum: Enumerator name
-cap notes enum: relevance conditions: 
 	cap char enum[qtext] Enumerator name
-cap char enum[logic] 
-cap char enum[verbose_logic] 
-cap char enum[preloaded] 0
+	cap char enum[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -124,31 +115,25 @@ cap char enum[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable age, exact
 if !_rc {
-	label variable age "Respondent age"
 	cap destring age, replace
+	label variable age "Respondent age"
 	cap notes age: Respondent age
-cap notes age: relevance conditions: 
 	cap char age[qtext] Respondent age
-cap char age[logic] 
-cap char age[verbose_logic] 
-cap char age[preloaded] 0
+	cap char age[preloaded] 0
+	rename age resp_age
 }
-cap rename age `=ustrregexrf("age", "^age", "resp_age")'
 
 *-----------------------------------------------------------------
 *	consent: Consent given
 *-----------------------------------------------------------------
 cap confirm variable consent, exact
 if !_rc {
-	label variable consent "Consent given"
 	cap destring consent, replace
+	label variable consent "Consent given"
 	cap label values consent yesno
 	cap notes consent: Consent given
-cap notes consent: relevance conditions: 
 	cap char consent[qtext] Consent given
-cap char consent[logic] 
-cap char consent[verbose_logic] 
-cap char consent[preloaded] 0
+	cap char consent[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -156,15 +141,15 @@ cap char consent[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable crops, exact
 if !_rc {
-	label variable crops "Crops grown"
 	cap tostring crops, replace
-cap replace crops = "" if crops == "."
+	cap replace crops = "" if crops == "."
+	label variable crops "Crops grown"
 	cap notes crops: Crops grown
-cap notes crops: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap notes crops: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
 	cap char crops[qtext] Crops grown
-cap char crops[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
-cap char crops[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
-cap char crops[preloaded] 0
+	cap char crops[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap char crops[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
+	cap char crops[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -172,14 +157,14 @@ cap char crops[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable crops_1, exact
 if !_rc {
-	label variable crops_1 "#{crops}: Maize"
 	cap destring crops_1, replace
+	label variable crops_1 "#{crops}: Maize"
 	cap notes crops_1: Crops grown
-cap notes crops_1: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap notes crops_1: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
 	cap char crops_1[qtext] Crops grown
-cap char crops_1[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
-cap char crops_1[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
-cap char crops_1[preloaded] 0
+	cap char crops_1[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap char crops_1[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
+	cap char crops_1[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -187,14 +172,14 @@ cap char crops_1[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable crops_2, exact
 if !_rc {
-	label variable crops_2 "#{crops}: Rice"
 	cap destring crops_2, replace
+	label variable crops_2 "#{crops}: Rice"
 	cap notes crops_2: Crops grown
-cap notes crops_2: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap notes crops_2: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
 	cap char crops_2[qtext] Crops grown
-cap char crops_2[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
-cap char crops_2[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
-cap char crops_2[preloaded] 0
+	cap char crops_2[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap char crops_2[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
+	cap char crops_2[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -202,14 +187,14 @@ cap char crops_2[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable crops__555, exact
 if !_rc {
-	label variable crops__555 "#{crops}: Other"
 	cap destring crops__555, replace
+	label variable crops__555 "#{crops}: Other"
 	cap notes crops__555: Crops grown
-cap notes crops__555: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap notes crops__555: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
 	cap char crops__555[qtext] Crops grown
-cap char crops__555[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
-cap char crops__555[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
-cap char crops__555[preloaded] 0
+	cap char crops__555[logic] (#{consent}=1 or #{age}>17) and (#{age}<90) and (#{consent}=1)
+	cap char crops__555[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90) and ('Consent given'=1)
+	cap char crops__555[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -217,14 +202,14 @@ cap char crops__555[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable area, exact
 if !_rc {
-	label variable area "Area in hectares"
 	cap destring area, replace
+	label variable area "Area in hectares"
 	cap notes area: Area in hectares
-cap notes area: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90)
+	cap notes area: relevance conditions: (#{consent}=1 or #{age}>17) and (#{age}<90)
 	cap char area[qtext] Area in hectares
-cap char area[logic] (#{consent}=1 or #{age}>17) and (#{age}<90)
-cap char area[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90)
-cap char area[preloaded] 0
+	cap char area[logic] (#{consent}=1 or #{age}>17) and (#{age}<90)
+	cap char area[verbose_logic] ('Consent given'=1 or 'Respondent age'>17) and ('Respondent age'<90)
+	cap char area[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -232,20 +217,21 @@ cap char area[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable plant_date, exact
 if !_rc {
+	cap confirm string variable plant_date
+	if !_rc {
+		gen long __cto2_t = date(plant_date, "DMY", 2030)
+		order __cto2_t, after(plant_date)
+		drop plant_date
+		rename __cto2_t plant_date
+	}
+	format plant_date %td
 	label variable plant_date "Planting date"
-	tempvar date
-clonevar `date' = plant_date
-cap replace plant_date = ""
-if _rc replace plant_date = .
-destring plant_date, replace
-cap replace plant_date = date(`date', "DMY", 2030) if !missing(`date')
-format plant_date %td
 	cap notes plant_date: Planting date
-cap notes plant_date: relevance conditions: (#{consent}=1 or #{age}>17)
+	cap notes plant_date: relevance conditions: (#{consent}=1 or #{age}>17)
 	cap char plant_date[qtext] Planting date
-cap char plant_date[logic] (#{consent}=1 or #{age}>17)
-cap char plant_date[verbose_logic] ('Consent given'=1 or 'Respondent age'>17)
-cap char plant_date[preloaded] 0
+	cap char plant_date[logic] (#{consent}=1 or #{age}>17)
+	cap char plant_date[verbose_logic] ('Consent given'=1 or 'Respondent age'>17)
+	cap char plant_date[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -253,14 +239,11 @@ cap char plant_date[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable gpsAccuracy, exact
 if !_rc {
-	label variable gpsAccuracy "Farm location: Accuracy"
 	cap destring gpsAccuracy, replace
+	label variable gpsAccuracy "Farm location: Accuracy"
 	cap notes gpsAccuracy: Farm location
-cap notes gpsAccuracy: relevance conditions: 
 	cap char gpsAccuracy[qtext] Farm location
-cap char gpsAccuracy[logic] 
-cap char gpsAccuracy[verbose_logic] 
-cap char gpsAccuracy[preloaded] 0
+	cap char gpsAccuracy[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -268,14 +251,11 @@ cap char gpsAccuracy[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable gpsLatitude, exact
 if !_rc {
-	label variable gpsLatitude "Farm location: Latitude"
 	cap destring gpsLatitude, replace
+	label variable gpsLatitude "Farm location: Latitude"
 	cap notes gpsLatitude: Farm location
-cap notes gpsLatitude: relevance conditions: 
 	cap char gpsLatitude[qtext] Farm location
-cap char gpsLatitude[logic] 
-cap char gpsLatitude[verbose_logic] 
-cap char gpsLatitude[preloaded] 0
+	cap char gpsLatitude[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -283,14 +263,11 @@ cap char gpsLatitude[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable gpsLongitude, exact
 if !_rc {
-	label variable gpsLongitude "Farm location: Longitude"
 	cap destring gpsLongitude, replace
+	label variable gpsLongitude "Farm location: Longitude"
 	cap notes gpsLongitude: Farm location
-cap notes gpsLongitude: relevance conditions: 
 	cap char gpsLongitude[qtext] Farm location
-cap char gpsLongitude[logic] 
-cap char gpsLongitude[verbose_logic] 
-cap char gpsLongitude[preloaded] 0
+	cap char gpsLongitude[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -298,14 +275,11 @@ cap char gpsLongitude[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable gpsAltitude, exact
 if !_rc {
-	label variable gpsAltitude "Farm location: Altitude"
 	cap destring gpsAltitude, replace
+	label variable gpsAltitude "Farm location: Altitude"
 	cap notes gpsAltitude: Farm location
-cap notes gpsAltitude: relevance conditions: 
 	cap char gpsAltitude[qtext] Farm location
-cap char gpsAltitude[logic] 
-cap char gpsAltitude[verbose_logic] 
-cap char gpsAltitude[preloaded] 0
+	cap char gpsAltitude[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -313,14 +287,9 @@ cap char gpsAltitude[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable calc_num, exact
 if !_rc {
-	label variable calc_num ""
 	cap destring calc_num, replace
-	cap notes calc_num: 
-cap notes calc_num: relevance conditions: 
-	cap char calc_num[qtext] 
-cap char calc_num[logic] 
-cap char calc_num[verbose_logic] 
-cap char calc_num[preloaded] 0
+	label variable calc_num ""
+	cap char calc_num[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -328,15 +297,10 @@ cap char calc_num[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable calc_str, exact
 if !_rc {
-	label variable calc_str ""
 	cap tostring calc_str, replace
-cap replace calc_str = "" if calc_str == "."
-	cap notes calc_str: 
-cap notes calc_str: relevance conditions: 
-	cap char calc_str[qtext] 
-cap char calc_str[logic] 
-cap char calc_str[verbose_logic] 
-cap char calc_str[preloaded] 0
+	cap replace calc_str = "" if calc_str == "."
+	label variable calc_str ""
+	cap char calc_str[preloaded] 0
 }
 
 *=================================================================

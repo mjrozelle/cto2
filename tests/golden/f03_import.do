@@ -45,15 +45,12 @@ label define yesno ///
 *-----------------------------------------------------------------
 cap confirm variable q_a, exact
 if !_rc {
-	label variable q_a "Farmer's name"
 	cap tostring q_a, replace
-cap replace q_a = "" if q_a == "."
+	cap replace q_a = "" if q_a == "."
+	label variable q_a "Farmer's name"
 	cap notes q_a: Farmer's name
-cap notes q_a: relevance conditions: 
 	cap char q_a[qtext] Farmer's name
-cap char q_a[logic] 
-cap char q_a[verbose_logic] 
-cap char q_a[preloaded] 0
+	cap char q_a[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -61,14 +58,11 @@ cap char q_a[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable q_b, exact
 if !_rc {
-	label variable q_b "Price per kg / * approx"
 	cap destring q_b, replace
+	label variable q_b "Price per kg / * approx"
 	cap notes q_b: Price per kg / * approx
-cap notes q_b: relevance conditions: 
 	cap char q_b[qtext] Price per kg / * approx
-cap char q_b[logic] 
-cap char q_b[verbose_logic] 
-cap char q_b[preloaded] 0
+	cap char q_b[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -76,15 +70,12 @@ cap char q_b[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable q_c, exact
 if !_rc {
-	label variable q_c "Website http://x.org / or none"
 	cap tostring q_c, replace
-cap replace q_c = "" if q_c == "."
+	cap replace q_c = "" if q_c == "."
+	label variable q_c "Website http://x.org / or none"
 	cap notes q_c: Website http://x.org / or none
-cap notes q_c: relevance conditions: 
 	cap char q_c[qtext] Website http://x.org / or none
-cap char q_c[logic] 
-cap char q_c[verbose_logic] 
-cap char q_c[preloaded] 0
+	cap char q_c[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -92,14 +83,11 @@ cap char q_c[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable q_d, exact
 if !_rc {
-	label variable q_d "Cost in #Le"
 	cap destring q_d, replace
+	label variable q_d "Cost in #Le"
 	cap notes q_d: Cost in #Le
-cap notes q_d: relevance conditions: 
 	cap char q_d[qtext] Cost in #Le
-cap char q_d[logic] 
-cap char q_d[verbose_logic] 
-cap char q_d[preloaded] 0
+	cap char q_d[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -107,20 +95,18 @@ cap char q_d[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable q_e, exact
 if !_rc {
+	cap confirm string variable q_e
+	if !_rc {
+		gen long __cto2_t = date(q_e, "DMY", 2030)
+		order __cto2_t, after(q_e)
+		drop q_e
+		rename __cto2_t q_e
+	}
+	format q_e %td
 	label variable q_e "Visit date"
-	tempvar date
-clonevar `date' = q_e
-cap replace q_e = ""
-if _rc replace q_e = .
-destring q_e, replace
-cap replace q_e = date(`date', "DMY", 2030) if !missing(`date')
-format q_e %td
 	cap notes q_e: Visit date
-cap notes q_e: relevance conditions: 
 	cap char q_e[qtext] Visit date
-cap char q_e[logic] 
-cap char q_e[verbose_logic] 
-cap char q_e[preloaded] 0
+	cap char q_e[preloaded] 0
 }
 
 *-----------------------------------------------------------------
@@ -128,14 +114,11 @@ cap char q_e[preloaded] 0
 *-----------------------------------------------------------------
 cap confirm variable q_f, exact
 if !_rc {
-	label variable q_f "Count of items"
 	cap destring q_f, replace
+	label variable q_f "Count of items"
 	cap notes q_f: Count of items
-cap notes q_f: relevance conditions: 
 	cap char q_f[qtext] Count of items
-cap char q_f[logic] 
-cap char q_f[verbose_logic] 
-cap char q_f[preloaded] 0
+	cap char q_f[preloaded] 0
 }
 
 *=================================================================

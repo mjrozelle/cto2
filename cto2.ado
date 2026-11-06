@@ -944,152 +944,89 @@ cwf `qsframe'
 
 local brek = char(10)
 local tab = char(9)
-local tab2 `tab'`tab'
-local hbanner = "*" + ("=") * 65
 local lbanner = "*" + ("-") * 65
 
-// --- Variable label command -----------------------------------------
-gen label_command = "label variable " + var_stub + `" ""' + labelStata + `"""'
-
-// --- Format/type command --------------------------------------------
 gen format_command = ""
-
-// String variables: tostring + clean missing dots
 replace format_command = ///
 	"cap tostring " + var_stub + ", replace" + "`brek'" + ///
 	`"cap replace "' + var_stub + `" = "" if "' + var_stub + `" == ".""' ///
 	if question_type == 1 | (question_type == 3 & within_order == 1)
-
-// Numeric variables: destring
 replace format_command = "cap destring " + var_stub + ", replace" ///
-	if inlist(question_type, 2, 4, 7) ///
-	| (question_type == 3 & within_order > 1)
+	if inlist(question_type, 2, 4, 7) | (question_type == 3 & within_order > 1)
 
-// Date variables
-if "`datestyle'" == "YMD" {
-	// ISO format -- try YMD first
+// Dates (5) and datetimes (6): the parsed value replaces the string in place.
+// An all-empty column already imports as numeric and only needs the format.
+foreach spec in "5 date long `datestyle' %td" "6 clock double `datestyle'hms %tc" {
+	tokenize `spec'
 	replace format_command = ///
-		"tempvar date" + "`brek'" + ///
-		"clonevar \`date' = " + var_stub + "`brek'" + ///
-		`"cap replace "' + var_stub + `" = """' + "`brek'" + ///
-		"if _rc replace " + var_stub + " = ." + "`brek'" + ///
-		"destring " + var_stub + ", replace" + "`brek'" + ///
-		`"cap replace "' + var_stub + ///
-		`" = date(\`date', "YMD", 2030) if !missing(\`date')"' + "`brek'" + ///
-		`"format "' + var_stub + `" %td"' ///
-		if question_type == 5
-}
-else {
-	// DMY or MDY
-	replace format_command = ///
-		"tempvar date" + "`brek'" + ///
-		"clonevar \`date' = " + var_stub + "`brek'" + ///
-		`"cap replace "' + var_stub + `" = """' + "`brek'" + ///
-		"if _rc replace " + var_stub + " = ." + "`brek'" + ///
-		"destring " + var_stub + ", replace" + "`brek'" + ///
-		`"cap replace "' + var_stub + ///
-		`" = date(\`date', "`datestyle'", 2030) if !missing(\`date')"' + "`brek'" + ///
-		`"format "' + var_stub + `" %td"' ///
-		if question_type == 5
+		"cap confirm string variable " + var_stub + "`brek'" + ///
+		"if !_rc {" + "`brek'" + ///
+		"`tab'gen `3' __cto2_t = `2'(" + var_stub + `", "`4'", 2030)"' + "`brek'" + ///
+		"`tab'order __cto2_t, after(" + var_stub + ")" + "`brek'" + ///
+		"`tab'drop " + var_stub + "`brek'" + ///
+		"`tab'rename __cto2_t " + var_stub + "`brek'" + ///
+		"}" + "`brek'" + ///
+		"format " + var_stub + " `5'" ///
+		if question_type == `1'
 }
 
-// Datetime variables
-if "`datestyle'" == "YMD" {
-	replace format_command = ///
-		"tempvar date" + "`brek'" + ///
-		"clonevar \`date' = " + var_stub + "`brek'" + ///
-		`"cap replace "' + var_stub + `" = """' + "`brek'" + ///
-		"if _rc replace " + var_stub + " = ." + "`brek'" + ///
-		"destring " + var_stub + ", replace" + "`brek'" + ///
-		`"cap replace "' + var_stub + ///
-		`" = clock(\`date', "YMDhms", 2030) if !missing(\`date')"' + "`brek'" + ///
-		`"format "' + var_stub + `" %tc"' ///
-		if question_type == 6
-}
-else {
-	replace format_command = ///
-		"tempvar date" + "`brek'" + ///
-		"clonevar \`date' = " + var_stub + "`brek'" + ///
-		`"cap replace "' + var_stub + `" = """' + "`brek'" + ///
-		"if _rc replace " + var_stub + " = ." + "`brek'" + ///
-		"destring " + var_stub + ", replace" + "`brek'" + ///
-		`"cap replace "' + var_stub + ///
-		`" = clock(\`date', "`datestyle'hms", 2030) if !missing(\`date')"' + "`brek'" + ///
-		`"format "' + var_stub + `" %tc"' ///
-		if question_type == 6
-}
+gen label_command = "label variable " + var_stub + `" ""' + labelStata + `"""'
 
-// --- Value label command --------------------------------------------
 gen values_command = "cap label values " + var_stub + " " + type2 ///
-	if !missing(type2) & inlist(question_type, 2, 4)
+	if type2 != "" & inlist(question_type, 2, 4)
 
-// --- Notes command --------------------------------------------------
-gen notes_command = "cap notes " + var_stub + ": " + labelEnglishen + ///
-	"`brek'" + "cap notes " + var_stub + ": relevance conditions: " + relevant
+gen notes_command = cond(labelEnglishen != "", ///
+	"cap notes " + var_stub + ": " + labelEnglishen, "")
+replace notes_command = notes_command + cond(notes_command != "", "`brek'", "") + ///
+	"cap notes " + var_stub + ": relevance conditions: " + relevant if relevant != ""
 
-// --- Characteristics command ----------------------------------------
 gen char_command = ///
-	"cap char " + var_stub + "[qtext] " + labelEnglishen + "`brek'" + ///
-	"cap char " + var_stub + "[logic] " + relevant + "`brek'" + ///
-	"cap char " + var_stub + "[verbose_logic] " + long_relevant + "`brek'" + ///
+	cond(labelEnglishen != "", "cap char " + var_stub + "[qtext] " + labelEnglishen + "`brek'", "") + ///
+	cond(relevant != "", "cap char " + var_stub + "[logic] " + relevant + "`brek'" + ///
+		"cap char " + var_stub + "[verbose_logic] " + long_relevant + "`brek'", "") + ///
 	"cap char " + var_stub + "[preloaded] " + cond(preloaded == 1, "1", "0")
 
-// --- Rename command (if applicable) ----------------------------------
 gen rename_command = ""
 if "`rename'" != "" {
 	cap confirm variable new_name, exact
 	if !_rc {
+		replace rename_command = "rename " + var_stub + " " + desired_varname ///
+			if num_vars == 1 & new_name != "" & new_name != name
+		// In a repeat loop only the stem changes: name_1_2 -> new_1_2
 		replace rename_command = ///
-			`"cap rename "' + var_stub + ///
-			`" \`=ustrregexrf(""' + var_stub + ///
-			`"", "^"' + name + `"", ""' + desired_varname + `"")'"' ///
-			if !missing(new_name) & new_name != name
+			`"cap rename \`var' \`=ustrregexrf("\`var'", "^"' + name + ///
+			`"", ""' + desired_varname + `"")'"' ///
+			if num_vars > 1 & new_name != "" & new_name != name
 	}
 }
 
-// --- Assemble full command ------------------------------------------
-// Each variable block: wrapped in cap confirm variable / if !_rc { }
-// For multi-value variables (repeat groups), use foreach loop
+// --- Assemble one block per variable ------------------------------------
+gen body = format_command + "`brek'" + label_command + ///
+	cond(values_command != "", "`brek'" + values_command, "") + ///
+	cond(notes_command != "", "`brek'" + notes_command, "") + ///
+	"`brek'" + char_command + ///
+	cond(rename_command != "", "`brek'" + rename_command, "")
 
-gen command = ""
-
-// Single-variable commands: wrap in confirm/if block
-replace command = ///
-	"`lbanner'" + "`brek'" + ///
+gen command = "`lbanner'" + "`brek'" + ///
 	"*`tab'" + name + ": " + labelStata + "`brek'" + ///
-	"`lbanner'" + "`brek'" + ///
+	"`lbanner'" + "`brek'"
+
+replace command = command + ///
 	"cap confirm variable " + var_stub + ", exact" + "`brek'" + ///
 	"if !_rc {" + "`brek'" + ///
-	"`tab'" + label_command + "`brek'" + ///
-	"`tab'" + format_command + "`brek'" + ///
-	cond(!missing(values_command), "`tab'" + values_command + "`brek'", "") + ///
-	"`tab'" + notes_command + "`brek'" + ///
-	"`tab'" + char_command + "`brek'" + ///
+	"`tab'" + subinstr(body, "`brek'", "`brek'`tab'", .) + "`brek'" + ///
 	"}" ///
 	if num_vars == 1
 
-// Multi-variable commands (repeat group vars): use foreach loop
-// The rename command must sit *inside* the loop -- after it, \`var' is
-// empty and the (captured) rename silently does nothing
-replace command = ///
-	"`lbanner'" + "`brek'" + ///
-	"*`tab'" + name + ": " + labelStata + "`brek'" + ///
-	"`lbanner'" + "`brek'" + ///
+replace command = command + ///
 	"foreach var in " + vlist + " {" + "`brek'" + ///
-	"`tab'" + "cap confirm variable \`var', exact" + "`brek'" + ///
-	"`tab'" + "if _rc continue" + "`brek'" + ///
-	"`tab'" + label_command + "`brek'" + ///
-	"`tab'" + format_command + "`brek'" + ///
-	cond(!missing(values_command), "`tab'" + values_command + "`brek'", "") + ///
-	"`tab'" + notes_command + "`brek'" + ///
-	"`tab'" + char_command + "`brek'" + ///
-	cond(rename_command != "", "`tab'" + rename_command + "`brek'", "") + ///
+	"`tab'cap confirm variable \`var', exact" + "`brek'" + ///
+	"`tab'if _rc continue" + "`brek'" + ///
+	"`tab'" + subinstr(body, "`brek'", "`brek'`tab'", .) + "`brek'" + ///
 	"}" ///
 	if num_vars > 1
 
-// Single-variable renames go after the confirm/if block
-replace command = command + "`brek'" + rename_command ///
-	if num_vars == 1 & rename_command != ""
+drop body
 
 end
 
