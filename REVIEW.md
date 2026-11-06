@@ -10,7 +10,7 @@ Branch `review-2026-11`. Every finding below was reproduced in Stata unless it i
 | Comment lines | 186 | 64 |
 | Runtime: household / land / baseline | 0.49 / 1.57 / 1.71 s | 0.32 / 0.40 / 0.27 s |
 | Fixture checks | 23 pass, 7 fail; cto2 crashes on f02 and f03, so their checks never run | 73 of 73 pass |
-| Final datasets on real instruments | reference | identical name, type, format, value and variable labels |
+| Real instruments, synthetic blank CSVs | reference | identical generated metadata and dataset structure (names, formats, labels). Values were not tested: the CSVs were blank apart from KEY, SubmissionDate and formdef_version. |
 
 Generated dofiles change in layout: blocks are indented, the date code is shorter, and empty `char`/`notes` lines are left out. Their behaviour changes only where a bug was fixed.
 
@@ -77,3 +77,34 @@ Generated dofiles change in layout: blocks are indented, the date code is shorte
   - Readable dummy labels (`<question>: <option>`), changed together with `cto2_hfc.ado:733` and `cto2_dummy.ado:736,1195`.
   - A `nonotes` option.
   - Optionally, `encode` string-valued choice lists, which are currently dropped.
+
+## E. Family roadmap (November 2026)
+These are based on a read-only survey of `cto2_hfc`, `cto2_dummy` and `cto2_inst`, and of the hand-written code around cto2 in `SASSO_code` and `maize_code`.
+
+- **M1: cto2 v2.5, which takes over post-import boilerplate.**
+  - Calculate fields typed from the data.
+  - Missing values: several codes per type, applied only to numeric instrument fields.
+  - `corrections()` CSV.
+  - `duplicates()` and `keepif()` applied before reshape.
+  - System and PII variable tagging through `char [cto2_role]`.
+  - `prefix()` with a 32-character guard.
+  - `gpsnames()`.
+  - D1 and the rest of D4 come after.
+- **M2: one metadata layer for the family.**
+  - D2/D3 columns and a `choices_metadata.dta`.
+  - `cto2_meta`, which re-attaches metadata after renames.
+  - `cto2_diff`, which compares form versions or rounds, including choice codes that changed meaning.
+  - `cto2_codebook`, a replication data dictionary that absorbs `cto2_inst`.
+- **M3: `cto2_dummy` as an export simulator.**
+  - Writes a SurveyCTO-shaped wide CSV from the cto2 metadata, so synthetic data runs through the real import, clean and construct pipeline.
+  - Respects relevance and constraints.
+  - Numeric repeat keys.
+- **M4: `cto2_hfc` 1.0.**
+  - Fix the existing bugs: `include()`, `success()`, `version`, `titlogic`, and `treatment` not passed through.
+  - Add metadata-driven checks: duplicates, constraints, skip logic, outliers by enumerator, durations, DK/refused rates and progress.
+  - Add `cto2_bc` back-check comparison.
+  - Write an Excel workbook.
+  - Run only on new submissions.
+- **Optional.**
+  - SurveyCTO API download and decryption. This touches credentials and identified data, so it is the user's call.
+  - Coding of "other, specify" answers.
