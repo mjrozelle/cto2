@@ -523,348 +523,165 @@ program define _cto2_parse_groups
 
 syntax, qsframe(string) rawframe(string) groupsframe(string)
 
+frame `groupsframe' {
+	clear
+	gen int row_n = .
+	gen int type = .
+	gen strL name = ""
+	gen strL label = ""
+	gen strL repeat_count = ""
+	gen int repetitions = .
+	gen int instrument_row = .
+	gen int index = .
+	gen strL conditions = ""
+	gen int within = .
+	gen strL example_var = ""
+	gen int layers_nested = 0
+	gen strL keys = ""
+	gen strL cumulative_con = ""
+}
+
+// --- One pass: innermost group/repeat of every row, one groups row per begin
+// Stacks hold the indices of the open groups/repeats (0 = survey level).
 cwf `qsframe'
 sort order
-
-// --- Assign group/repeat IDs using stack approach --------------------
-// Each row gets the ID of the *innermost* group/repeat it sits in
-// (0 = survey level), tracked via stack locals.
-
 gen group = 0
 gen repeat_group = 0
 
-local n_groups = 0
-local n_repeats = 0
-local groupstack 0
-local repeatstack 0
+local gstack 0
+local rstack 0
+local n_g 0
+local n_r 0
+local row 0
 
 forvalues i = 1/`c(N)' {
-
-	if type[`i'] == "begin_group" {
-		local ++n_groups
-		local groupstack `groupstack' `n_groups'
+	local t = type[`i']
+	if "`t'" == "begin_group" {
+		local parent = word("`gstack'", -1)
+		local ++n_g
+		local gstack `gstack' `n_g'
+		local ++row
+		local grow_`n_g' `row'
+		frame post `groupsframe' (`row') (1) (name[`i']) (labelStata[`i']) ///
+			(repeat_count[`i']) (.) (`i') (`n_g') (relevant[`i']) ///
+			(`parent') ("") (0) ("") ("")
 	}
-	else if type[`i'] == "end_group" {
-		// Pop last element
-		local wc : word count `groupstack'
-		if `wc' > 1 {
-			local groupstack_new
-			forvalues w = 1/`=`wc'-1' {
-				local groupstack_new `groupstack_new' `:word `w' of `groupstack''
-			}
-			local groupstack `groupstack_new'
-		}
-		else {
-			local groupstack 0
-		}
+	else if "`t'" == "begin_repeat" {
+		local parent = word("`rstack'", -1)
+		local ++n_r
+		local rstack `rstack' `n_r'
+		local ++row
+		local rrow_`n_r' `row'
+		frame post `groupsframe' (`row') (2) (name[`i']) (labelStata[`i']) ///
+			(repeat_count[`i']) (.) (`i') (`n_r') (relevant[`i']) ///
+			(`parent') ("") (0) ("key") ("")
 	}
-	else if type[`i'] == "begin_repeat" {
-		local ++n_repeats
-		local repeatstack `repeatstack' `n_repeats'
-	}
-	else if type[`i'] == "end_repeat" {
-		local wc : word count `repeatstack'
-		if `wc' > 1 {
-			local repeatstack_new
-			forvalues w = 1/`=`wc'-1' {
-				local repeatstack_new `repeatstack_new' `:word `w' of `repeatstack''
-			}
-			local repeatstack `repeatstack_new'
-		}
-		else {
-			local repeatstack 0
-		}
-	}
+	else if "`t'" == "end_group" local gstack = ustrregexrf("`gstack'", " [0-9]+$", "")
+	else if "`t'" == "end_repeat" local rstack = ustrregexrf("`rstack'", " [0-9]+$", "")
 
-	// Assign current innermost group/repeat
-	replace group = real(word("`groupstack'", -1)) in `i'
-	replace repeat_group = real(word("`repeatstack'", -1)) in `i'
-}
-
-// --- Build groups frame ---------------------------------------------
-// Extract begin_group and begin_repeat rows into the groups frame
-cwf `groupsframe'
-
-// Define groups frame structure
-frame `qsframe' {
-
-	local n_groups = 0
-	local n_repeats = 0
-	local n_posted = 0
-	local groupstack_idx 0
-	local repeatstack_idx 0
-
-	// Create groups frame with proper structure
-	frame `groupsframe' {
-		clear
-		gen int row_n = .
-		gen int type = .
-		gen strL name = ""
-		gen strL label = ""
-		gen strL repeat_count = ""
-		gen int repetitions = .
-		gen int instrument_row = .
-		gen int index = .
-		gen strL conditions = ""
-		gen int within = .
-		gen strL example_var = ""
-		gen int layers_nested = 0
-		gen strL keys = ""
-		gen strL cumulative_con = ""
-	}
-
-	forvalues i = 1/`c(N)' {
-
-		if type[`i'] == "begin_group" {
-
-			local ++n_groups
-			local groupstack_idx `groupstack_idx' `n_groups'
-
-			// Find first real variable after this group boundary
-			// Skip GPS (7) and select_multiple (3) to avoid suffix collisions
-			local j = `i' + 1
-			local found_example = 0
-			while `j' <= `c(N)' & !`found_example' {
-				local qt = question_type[`j']
-				if `qt' > 0 & !inlist(`qt', 3, 7) {
-					local found_example = 1
-				}
-				else {
-					local ++j
-				}
-			}
-			if !`found_example' local j = `i' + 1
-
-			local parent = word("`groupstack_idx'", -2)
-			if "`parent'" == "" local parent 0
-
-			local ++n_posted
-			frame post `groupsframe' (`n_posted') (1) (name[`i']) (labelStata[`i']) ///
-				(repeat_count[`i']) (.) (`i') (`n_groups') ///
-				(relevant[`i']) (`parent') (name[`j']) (0) ("") ("")
-
-		}
-		else if type[`i'] == "begin_repeat" {
-
-			local ++n_repeats
-			local repeatstack_idx `repeatstack_idx' `n_repeats'
-
-			// Find first real variable
-			local j = `i' + 1
-			local found_example = 0
-			while `j' <= `c(N)' & !`found_example' {
-				local qt = question_type[`j']
-				if `qt' > 0 & `qt' != 7 & repeat_group[`j'] == `n_repeats' {
-					local found_example = 1
-				}
-				else {
-					local ++j
-				}
-			}
-			if !`found_example' local j = `i' + 1
-
-			local parent = word("`repeatstack_idx'", -2)
-			if "`parent'" == "" local parent 0
-
-			local ++n_posted
-			frame post `groupsframe' (`n_posted') (2) (name[`i']) (labelStata[`i']) ///
-				(repeat_count[`i']) (.) (`i') (`n_repeats') ///
-				(relevant[`i']) (`parent') (name[`j']) (0) ("key") ("")
-
-		}
-		else if type[`i'] == "end_group" {
-			local wc : word count `groupstack_idx'
-			if `wc' > 1 {
-				local groupstack_new
-				forvalues w = 1/`=`wc'-1' {
-					local groupstack_new `groupstack_new' `:word `w' of `groupstack_idx''
-				}
-				local groupstack_idx `groupstack_new'
-			}
-			else {
-				local groupstack_idx 0
-			}
-		}
-		else if type[`i'] == "end_repeat" {
-			local wc : word count `repeatstack_idx'
-			if `wc' > 1 {
-				local repeatstack_new
-				forvalues w = 1/`=`wc'-1' {
-					local repeatstack_new `repeatstack_new' `:word `w' of `repeatstack_idx''
-				}
-				local repeatstack_idx `repeatstack_new'
-			}
-			else {
-				local repeatstack_idx 0
-			}
-		}
+	if `n_g' | `n_r' {
+		replace group = real(word("`gstack'", -1)) in `i'
+		replace repeat_group = real(word("`rstack'", -1)) in `i'
 	}
 }
 
-// --- Count repetitions from raw data variable names -----------------
-cwf `groupsframe'
-
-local n_repeats = 0
-count if type == 2
-local n_repeats = `r(N)'
-
-if `n_repeats' > 0 {
-
-	// Get all variable names from raw data once (avoid frame switching in loop)
-	frame `rawframe': ds *
-	local all_raw_vars `r(varlist)'
-
-	forvalues i = 1/`c(N)' {
-
-		if type[`i'] != 2 continue
-
-		local repeat_var = example_var[`i']
-
-		// Walk up nesting to find actual data variable name
-		local nest = within[`i']
-		local layers = 0
-		while `nest' != 0 {
-			local ++layers
-			replace layers_nested = `layers' in `i'
-
-			// Match any parent repetition index -- with ragged nesting
-			// (e.g. var_2_3 present but parent block 1 has only 2 repeats),
-			// anchoring to _1 would undercount repetitions
-			local repeat_var `repeat_var'_[0-9]+
-
-			// Find the parent repeat group row
-			levelsof row_n if type == 2 & index == `nest', clean local(parent_row)
-
-			// Track nesting info
-			cap gen int nest_level_`layers' = .
-			replace nest_level_`layers' = `nest' in `i'
-
-			// Add parent key to this group's key chain
-			replace keys = keys + " " + name[`parent_row'] + "_key" in `i'
-
-			cap gen int nest_repeats_`layers' = .
-			replace nest_repeats_`layers' = repetitions[`parent_row'] in `i'
-
-			local nest = within[`parent_row']
-		}
-
-		// Add own key
-		replace keys = keys + " " + name[`i'] + "_key" in `i'
-
-		// Count repetitions from pre-fetched variable list (no frame switch)
-		local max_num = 0
-		foreach var in `all_raw_vars' {
-			if ustrregexm("`var'", "^`repeat_var'_([0-9]+)$") {
-				local num = real(ustrregexra("`var'", ".*_(\d+)$", "$1"))
-				if !missing(`num') & `num' > `max_num' local max_num = `num'
-			}
-		}
-
-		replace repetitions = `max_num' in `i'
-	}
-
-	// Record max nesting depth
-	sum layers_nested, meanonly
-	local nest_layers = `r(max)'
-}
-
-// --- Build cumulative relevance conditions --------------------------
-// For groups (type == 1)
-forvalues i = `c(N)'(-1)1 {
-
-	if type[`i'] != 1 continue
-
-	replace cumulative_con = cond(conditions != "", "(" + conditions + ")", "") in `i'
-	local w = within[`i']
-	while `w' != 0 {
-		// Find the row for this parent group
-		levelsof row_n if type == 1 & index == `w', clean local(parent_row)
-		if "`parent_row'" != "" {
-			local parent_con = conditions[`parent_row']
-			if "`parent_con'" != "" {
-				replace cumulative_con = "(`parent_con')" + ///
-					cond(cumulative_con != "", " and " + cumulative_con, "") in `i'
-			}
-			local w = within[`parent_row']
-		}
-		else {
-			local w = 0
-		}
-	}
-}
-
-// For repeat groups (type == 2)
-forvalues i = `c(N)'(-1)1 {
-
-	if type[`i'] != 2 continue
-
-	replace cumulative_con = cond(conditions != "", "(" + conditions + ")", "") in `i'
-	local w = within[`i']
-	while `w' != 0 {
-		levelsof row_n if type == 2 & index == `w', clean local(parent_row)
-		if "`parent_row'" != "" {
-			local parent_con = conditions[`parent_row']
-			if "`parent_con'" != "" {
-				replace cumulative_con = "(`parent_con')" + ///
-					cond(cumulative_con != "", " and " + cumulative_con, "") in `i'
-			}
-			local w = within[`parent_row']
-		}
-		else {
-			local w = 0
-		}
-	}
-}
-
-// --- Apply group conditions back to questions -----------------------
-// Each condition is parenthesised before joining with "and", so that
-// "or" inside a parent condition keeps its meaning
-cwf `qsframe'
-gen byte _wrapped = 0
-
-// Apply non-repeat group conditions
+// --- Example variable: first real field after the begin row -------------
+// A repeat's example must belong to that repeat itself (not a nested child),
+// because its raw names are used to count the repeat's instances. GPS and,
+// for groups, select_multiple are skipped to avoid suffix collisions.
 frame `groupsframe' {
-	local g_n = `c(N)'
-	forvalues i = 1/`g_n' {
-		if type[`i'] == 1 {
-			local g_idx = index[`i']
-			local g_con = cumulative_con[`i']
-			if "`g_con'" != "" {
-				frame `qsframe' {
-					replace relevant = "`g_con'" + ///
-						cond(relevant != "", " and (" + relevant + ")", "") ///
-						if group == `g_idx'
-					replace _wrapped = 1 if group == `g_idx'
-				}
+	forvalues g = 1/`c(N)' {
+		local i = instrument_row[`g']
+		local idx = index[`g']
+		if type[`g'] == 1 local cond !inlist(question_type, 3, 7)
+		else local cond question_type != 7 & repeat_group == `idx'
+		frame `qsframe' {
+			summarize order if order > `i' & question_type > 0 & `cond', meanonly
+			local j = cond(r(N), r(min), `i' + 1)
+			local ex = name[`j']
+		}
+		replace example_var = "`ex'" in `g'
+	}
+}
+
+// --- Repeats: nesting chain, keys and repetitions from raw names --------
+cwf `groupsframe'
+forvalues g = 1/`c(N)' {
+
+	if type[`g'] != 2 continue
+
+	local stem = example_var[`g']
+	local pattern `stem'
+	local nest = within[`g']
+	local layers 0
+	while `nest' != 0 {
+		local ++layers
+		local prow `rrow_`nest''
+		cap gen int nest_level_`layers' = .
+		cap gen int nest_repeats_`layers' = .
+		replace nest_level_`layers' = `nest' in `g'
+		replace nest_repeats_`layers' = repetitions[`prow'] in `g'
+		replace keys = keys + " " + name[`prow'] + "_key" in `g'
+		// Any parent index: with ragged nesting var_2_3 can exist while
+		// parent instance 1 has only 2 children
+		local pattern `pattern'_[0-9]+
+		local nest = within[`prow']
+	}
+	replace layers_nested = `layers' in `g'
+	replace keys = keys + " " + name[`g'] + "_key" in `g'
+
+	local max_num 0
+	frame `rawframe': cap ds `stem'_*
+	if !_rc {
+		foreach var in `r(varlist)' {
+			if ustrregexm("`var'", "^`pattern'_([0-9]+)$") {
+				local max_num = max(`max_num', real(ustrregexs(1)))
 			}
+		}
+	}
+	replace repetitions = `max_num' in `g'
+}
+
+// --- Cumulative relevance: each condition parenthesised, joined by "and"
+// so that an "or" inside a parent condition keeps its meaning
+forvalues g = 1/`c(N)' {
+	local t = type[`g']
+	replace cumulative_con = cond(conditions != "", "(" + conditions + ")", "") in `g'
+	local w = within[`g']
+	while `w' != 0 {
+		local prow = cond(`t' == 1, "`grow_`w''", "`rrow_`w''")
+		local parent_con = conditions[`prow']
+		if `"`parent_con'"' != "" {
+			replace cumulative_con = "(`parent_con')" + ///
+				cond(cumulative_con != "", " and " + cumulative_con, "") in `g'
+		}
+		local w = within[`prow']
+	}
+}
+
+// Prepend group chains, then repeat chains, to each question's own relevance
+frame `qsframe': gen byte _wrapped = 0
+foreach t in 1 2 {
+	local idvar = cond(`t' == 1, "group", "repeat_group")
+	forvalues g = 1/`c(N)' {
+		if type[`g'] != `t' continue
+		local idx = index[`g']
+		local con = cumulative_con[`g']
+		if `"`con'"' == "" continue
+		frame `qsframe' {
+			replace relevant = "`con'" + cond(relevant != "", " and " + ///
+				cond(_wrapped, relevant, "(" + relevant + ")"), "") ///
+				if `idvar' == `idx'
+			replace _wrapped = 1 if `idvar' == `idx'
 		}
 	}
 }
 
-// Apply repeat group conditions
-frame `groupsframe' {
-	forvalues i = 1/`g_n' {
-		if type[`i'] == 2 {
-			local r_idx = index[`i']
-			local r_con = cumulative_con[`i']
-			if "`r_con'" != "" {
-				frame `qsframe': replace relevant = "`r_con'" + ///
-					cond(relevant != "", " and " + ///
-					cond(_wrapped, relevant, "(" + relevant + ")"), "") ///
-					if repeat_group == `r_idx'
-			}
-		}
-	}
-}
-
-// --- Build verbose relevance (expand variable references) -----------
+// --- Verbose relevance: #{var} replaced by 'variable label' -------------
 cwf `qsframe'
 drop _wrapped
 clonevar long_relevant = relevant
 
-// Collect the set of variable names referenced in any relevance
-// condition in one pass, so the replacement loop below only touches
-// those questions (instead of a full-frame regex scan per question)
 local referenced
 forvalues i = 1/`c(N)' {
 	local rel = relevant[`i']
@@ -879,13 +696,10 @@ local referenced : list uniq referenced
 forvalues i = 1/`c(N)' {
 	local vname = name[`i']
 	if !`: list vname in referenced' continue
-
 	local varlabel = labelStata[`i']
-	replace long_relevant = ///
-		ustrregexra(long_relevant, "#\{`vname'\}", "'`varlabel''")
+	replace long_relevant = ustrregexra(long_relevant, "#\{`vname'\}", "'`varlabel''")
 }
 
-// Add label for group type in groups frame
 cwf `groupsframe'
 label define group_type 1 "Standard Group" 2 "Repeat Group", replace
 label values type group_type
