@@ -1,0 +1,4 @@
+SubmissionDate,start,end,today,enum,age,consent,crops,crops_1,crops_2,crops__555,area,plant_date,gps-Latitude,gps-Longitude,gps-Altitude,gps-Accuracy,calc_num,calc_str,formdef_version,KEY
+06/11/2026 10:32:15,06/11/2026 08:00:01,06/11/2026 08:45:59,06/11/2026,Aminata,34,1,1 2,1,1,0,1.5,01/05/2026,8.48,-13.23,50,4.5,3,Aminatax,2611061,uuid:a1
+06/11/2026 11:00:00,06/11/2026 09:00:00,06/11/2026 09:30:30,06/11/2026,Mohamed,52,-777,,,,,,,8.49,-13.24,51,3.2,,Mohamedx,2611061,uuid:a2
+07/11/2026 12:15:45,07/11/2026 10:10:10,07/11/2026 10:59:59,07/11/2026,Fatmata,17,0,-555,0,0,1,0.25,15/04/2026,8.50,-13.25,49,5.0,1,Fatmatax,2611061,uuid:a3
