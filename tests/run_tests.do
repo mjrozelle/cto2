@@ -245,7 +245,7 @@ if !`rc' {
 cap noi cto2, instname("$T/fixtures/f04_flat_repeat.xlsx") ///
 	dataname("\${T}/fixtures/f04_flat_repeat.csv") dofile("$T/out/f04_import.do") ///
 	reshapefile("$T/out/f04_reshape.do") savefolder("$T/out/f04") ///
-	frgetvars(village) replace
+	frgetvars(village) deidvars(village) replace
 local rc = _rc
 _t "f04 cto2 runs" : assert `rc' == 0
 
@@ -259,9 +259,15 @@ if !`rc' {
 		_t "f04 visits N" : assert _N == 3
 		_t "f04 visits id" : isid key visits_key
 		_t "f04 visits value label" : assert "`: value label v_done'" == "yesno"
-		_t "f04 visits frget" : confirm string variable village
+		cap confirm variable village
+		_t "f04 deidvars not copied into repeat data by frget" : assert _rc != 0
 	}
 	else _t "f04 visits.dta saved" : error 601
+	cap use "$T/out/f04/survey.dta", clear
+	if !_rc {
+		cap confirm variable village
+		_t "f04 deidvars dropped from survey level" : assert _rc != 0
+	}
 	_golden f04_import.do `update'
 	_golden f04_reshape.do `update'
 }

@@ -10,7 +10,7 @@ Note: This dofile was auto-generated. Edit with care.
 *	Variable Lists
 *=================================================================
 
-local varlist_0 village
+local varlist_0 
 
 local shape_1 v_done_ v_people_
 local varlist_1 v_done v_people
@@ -21,7 +21,7 @@ local varlist_1 v_done v_people
 
 frame rename default survey
 label data "Survey-level data from f04_flat_repeat.xlsx"
-local frgetvars village
+local frgetvars 
 
 *=================================================================
 *	Repeat group 'Visits' (visits)

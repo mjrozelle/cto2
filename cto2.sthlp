@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.2.0 10Jun2026}{...}
+{* *! version 2.4.0 06Nov2026}{...}
 {hline}
 {cmd:help cto2}
 {hline}
@@ -51,7 +51,7 @@
 {synopt :{opt REFUSED(integer)}}code for "refused to answer" responses; recoded to {cmd:.r}{p_end}
 
 {syntab :Deidentification}
-{synopt :{opt DEIDVARS(namelist)}}variables to drop from all output datasets{p_end}
+{synopt :{opt DEIDVARS(namelist)}}variables to drop from the cleaned data (see below){p_end}
 
 {syntab :Output control}
 {synopt :{opt REPLACE}}overwrite existing dofiles{p_end}
@@ -133,7 +133,12 @@ The generated dofiles are designed to be inspected and edited before running. Th
 {opt REFUSED(integer)} specifies the integer code used for "refused to answer" responses. Recoded to {cmd:.r}. Default: not recoded.
 
 {pstd}
-All three codes must be distinct when specified.
+All three codes must be distinct when specified. Recoding uses {cmd:mvdecode _all}, so the code is replaced in {it:every} numeric variable, not only in select_one questions; choose codes (such as -777) that cannot be genuine answers.
+
+{dlgtab:Deidentification}
+
+{phang}
+{opt DEIDVARS(namelist)} lists variables that identify respondents. With {opt RESHAPEfile()}, they are excluded from every dataset the reshape dofile saves; any that are also listed in {opt FRGETVARS()} are removed from it, with a warning. Without it, the import dofile drops them at the end.
 
 {dlgtab:Codebook}
 

@@ -55,6 +55,13 @@ if "`american'" != "" local datestyle "MDY"
 if "`iso'" != "" local datestyle "YMD"
 
 local want_reshape = ("`reshapefile'" != "")
+
+// frget would copy identifying variables back into the repeat datasets
+local leaked : list frgetvars & deidvars
+if "`leaked'" != "" {
+	display as result "Warning: removed from {bf:frgetvars()} because listed in {bf:deidvars()}: `leaked'"
+	local frgetvars : list frgetvars - deidvars
+}
 local original_frame `c(frame)'
 tempname fh
 
@@ -283,7 +290,7 @@ noisily display as text _n "{bf:cto2 complete.}"
 end
 
 *===============================================================================
-*	Phase 1: Validate Inputs
+*	Validate Inputs
 *===============================================================================
 
 program define _cto2_validate
@@ -516,7 +523,7 @@ gen order = _n
 end
 
 *===============================================================================
-*	Phase 3: Parse Group/Repeat Structure
+*	Parse Group/Repeat Structure
 *===============================================================================
 
 program define _cto2_parse_groups
@@ -707,7 +714,7 @@ label values type group_type
 end
 
 *===============================================================================
-*	Phase 4: Parse Choices Sheet
+*	Parse Choices Sheet
 *===============================================================================
 
 program define _cto2_parse_choices
@@ -771,7 +778,7 @@ replace list_name = subinstr(list_name, " ", "", .)
 end
 
 *===============================================================================
-*	Phase 5: Expand Variables (select_multiple, GPS)
+*	Expand Variables (select_multiple, GPS)
 *===============================================================================
 
 program define _cto2_expand_vars
@@ -933,7 +940,7 @@ gen var_stub = cond(num_vars == 1, vlist, "\`var'")
 end
 
 *===============================================================================
-*	Phase 6: Build Cleaning Commands
+*	Build Cleaning Commands
 *===============================================================================
 
 program define _cto2_build_commands
@@ -1031,7 +1038,7 @@ drop body
 end
 
 *===============================================================================
-*	Phase 7: Write Import Dofile
+*	Write Import Dofile
 *===============================================================================
 
 program define _cto2_write_import
@@ -1143,7 +1150,7 @@ file write `fh' "`hbanner'" _n "*" _tab "`title'" _n "`hbanner'" _n(2)
 end
 
 *===============================================================================
-*	Phase 8: Write Reshape Dofile
+*	Write Reshape Dofile
 *===============================================================================
 
 program define _cto2_write_reshape
