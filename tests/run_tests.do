@@ -229,6 +229,34 @@ if !`rc' {
 }
 
 *-------------------------------------------------------------------------------
+*	f04_flat_repeat: one repeat group, no nesting
+*-------------------------------------------------------------------------------
+
+cap noi cto2, instname("$T/fixtures/f04_flat_repeat.xlsx") ///
+	dataname("\${T}/fixtures/f04_flat_repeat.csv") dofile("$T/out/f04_import.do") ///
+	reshapefile("$T/out/f04_reshape.do") savefolder("$T/out/f04") ///
+	frgetvars(village) replace
+local rc = _rc
+_t "f04 cto2 runs" : assert `rc' == 0
+
+if !`rc' {
+	cap noi do "$T/out/f04_import.do"
+	_t "f04 import dofile runs" : assert _rc == 0
+	cap noi do "$T/out/f04_reshape.do"
+	_t "f04 reshape dofile runs" : assert _rc == 0
+	cap use "$T/out/f04/visits.dta", clear
+	if !_rc {
+		_t "f04 visits N" : assert _N == 3
+		_t "f04 visits id" : isid key visits_key
+		_t "f04 visits value label" : assert "`: value label v_done'" == "yesno"
+		_t "f04 visits frget" : confirm string variable village
+	}
+	else _t "f04 visits.dta saved" : error 601
+	_golden f04_import.do `update'
+	_golden f04_reshape.do `update'
+}
+
+*-------------------------------------------------------------------------------
 
 di _n as result "cto2 tests finished: $cto2_fail failure(s)"
 log close cto2tests

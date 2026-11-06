@@ -790,17 +790,13 @@ clonevar desired_varname = name
 
 if "`rename'" != "" {
 	cap confirm variable new_name, exact
-	if !_rc {
-		replace desired_varname = new_name if !missing(new_name) & new_name != ""
-	}
-	else {
-		noisily display as result ///
-			"Warning: {bf:rename} specified but no 'new_name' column found."
-	}
+	if !_rc replace desired_varname = new_name if new_name != ""
+	else noisily display as result ///
+		"Warning: {bf:rename} specified but no 'new_name' column found."
 }
 
-// --- Warn about choice lists missing from the choices sheet ---------
-// (select_one gets no value labels; select_multiple cannot be expanded)
+// select_one gets no value labels and select_multiple cannot be expanded
+// when the list is missing from the choices sheet
 levelsof type2 if inlist(question_type, 2, 3), clean local(used_lists)
 frame `choicesframe': levelsof list_name, clean local(defined_lists)
 local missing_lists : list used_lists - defined_lists
@@ -809,195 +805,130 @@ if "`missing_lists'" != "" {
 		"Warning: choice list(s) referenced but not found (or non-numeric): `missing_lists'"
 }
 
-// --- Expand select_multiple variables -------------------------------
-gen n = _n
-levelsof order if question_type == 3, clean local(mult_selects)
-
-foreach i in `mult_selects' {
-
-	levelsof n if order == `i', clean local(j)
-	local vname = desired_varname[`j']
-	local vallabel = type2[`j']
-
-	frame `choicesframe' {
-		levelsof order if list_name == "`vallabel'"
-		local options `r(levels)'
-		local levels = `r(r)'
-		local expansion = `levels' + 1
-	}
-
-	expand `expansion' if order == `i'
-	bysort order (within_order): replace within_order = _n if order == `i'
-
-	local s = 1
-	foreach row in `options' {
-
-		local ++s
-		frame `choicesframe': local value = name[`row']
-		frame `choicesframe': local lab = label[`row']
-
-		replace desired_varname = desired_varname + "_" + "`value'" ///
-			if order == `i' & within_order == `s'
-		replace name = name + "_" + "`value'" ///
-			if order == `i' & within_order == `s'
-		replace labelStata = "#{`vname'}: `lab'" ///
-			if order == `i' & within_order == `s'
-	}
-
-	sort order within_order
-	replace n = _n
+// --- select_multiple: base string row plus one dummy row per option -----
+// Row k+1 of an expanded question takes the list's k-th option (choices order).
+// Helper names avoid a leading underscore: -frget- silently skips those.
+tempname opts
+frame copy `choicesframe' `opts'
+frame `opts' {
+	rename (list_name name label) (type2 optvalue optlabel)
+	bysort type2 (order): gen optrank = _n
+	by type2: gen noptions = _N
+	keep type2 optrank noptions optvalue optlabel
 }
 
-// --- Expand GPS variables -------------------------------------------
-levelsof order if question_type == 7, clean local(gps_vars)
+gen optrank = 1 if question_type == 3
+frlink m:1 type2 optrank, frame(`opts') generate(optlink)
+frget noptions, from(optlink)
+drop optlink
+expand noptions + 1 if question_type == 3 & !missing(noptions)
+bysort order: replace within_order = _n if question_type == 3
 
-foreach i in `gps_vars' {
+replace optrank = within_order - 1 if question_type == 3
+replace optrank = . if optrank == 0
+frlink m:1 type2 optrank, frame(`opts') generate(optlink)
+frget optvalue optlabel, from(optlink)
+replace labelStata = "#{" + desired_varname + "}: " + optlabel if !missing(optrank)
+replace desired_varname = desired_varname + "_" + optvalue if !missing(optrank)
+replace name = name + "_" + optvalue if !missing(optrank)
+drop optlink optrank noptions optvalue optlabel
 
-	expand 4 if order == `i'
-	bysort order (within_order): replace within_order = _n if order == `i'
+// --- geopoint: four components -----------------------------------------
+expand 4 if question_type == 7
+bysort order: replace within_order = _n if question_type == 7
+gen _part = word("Accuracy Latitude Longitude Altitude", within_order) ///
+	if question_type == 7
+replace desired_varname = desired_varname + _part if question_type == 7
+replace name = name + _part if question_type == 7
+replace labelStata = labelStata + ": " + _part if question_type == 7
+drop _part
 
-	local s = 0
-	foreach f in Accuracy Latitude Longitude Altitude {
-		local ++s
-		replace desired_varname = desired_varname + "`f'" ///
-			if within_order == `s' & order == `i'
-		replace name = name + "`f'" ///
-			if within_order == `s' & order == `i'
-		replace labelStata = labelStata + ": `f'" ///
-			if within_order == `s' & order == `i'
-	}
-}
+sort order within_order
+assert desired_varname != ""
 
-assert !missing(desired_varname)
-
-// Validate variable name lengths (Stata 32-char limit)
 gen _vname_len = strlen(desired_varname)
 count if _vname_len > 32
-if `r(N)' > 0 {
+if r(N) > 0 {
 	noisily display as error "Variable names exceed Stata's 32-character limit:"
 	levelsof desired_varname if _vname_len > 32, clean local(toolong)
 	foreach v in `toolong' {
 		noisily display as error `"  `v' (`=strlen("`v'")' chars)"'
 	}
-	drop _vname_len
 	exit 198
 }
 drop _vname_len
 
-// Warn about duplicate variable names, then keep first occurrence
-bysort desired_varname (order): gen _dup_count = _N
-count if _dup_count > 1
-if `r(N)' > 0 {
+bysort desired_varname (order within_order): gen _dup_count = _N
+levelsof desired_varname if _dup_count > 1, clean local(dups)
+if "`dups'" != "" {
 	noisily display as result ///
 		"Warning: duplicate variable names detected (keeping first occurrence):"
-	levelsof desired_varname if _dup_count > 1, clean local(dups)
 	foreach d in `dups' {
 		noisily display as result "  `d'"
 	}
 }
+by desired_varname: keep if _n == 1
 drop _dup_count
-bysort desired_varname (order): keep if _n == 1
 sort order within_order
-replace n = _n
+gen n = _n
 
-// --- Build variable lists for reshape -------------------------------
+// --- Wide names for repeat fields --------------------------------------
+// Each nesting layer (outermost first, own repeat last) suffixes every
+// name with _1 ... _count. shape_vlist keeps the stubs before the last
+// layer, with a trailing underscore, for -reshape long-.
 gen vlist = name
 gen desired_vlist = desired_varname
 gen shape_vlist = ""
 
 if `n_repeats' > 0 {
 
-	// Get repeat group info into questions frame
-	frame `groupsframe' {
-		// Build a temporary dataset of repeat group info
-		tempname rg_info
-		frame copy `groupsframe' `rg_info'
-		frame `rg_info' {
-			keep if type == 2
-			keep index repetitions within layers_nested
-			rename index repeat_group
-
-			// Also keep nesting variables
-			cap ds nest_level_* nest_repeats_*
-			if !_rc {
-				local nest_vars `r(varlist)'
-			}
-		}
+	tempname rg_info
+	frame copy `groupsframe' `rg_info'
+	frame `rg_info' {
+		keep if type == 2
+		keep index repetitions within layers_nested
+		rename index repeat_group
 	}
-
 	frlink m:1 repeat_group, frame(`rg_info')
 	frget repetitions within layers_nested, from(`rg_info')
-	cap frget `nest_vars', from(`rg_info')
-	cap drop `rg_info'
+	drop `rg_info'
 
-	// Build vlist/desired_vlist with repeat numbering
 	frame `groupsframe' {
+		forvalues g = 1/`c(N)' {
+			if type[`g'] != 2 continue
+			local r = index[`g']
+			local counts
+			forvalues l = `=layers_nested[`g']'(-1)1 {
+				local counts `counts' `=nest_repeats_`l'[`g']'
+			}
+			local counts `counts' `=repetitions[`g']'
 
-		count if type == 2
-		local n_rg = `r(N)'
-
-		forvalues r = 1/`n_rg' {
-
-			// Only process repeat groups that actually have repetitions
-			levelsof repetitions if type == 2 & index == `r', clean local(reps)
-			levelsof layers_nested if type == 2 & index == `r', clean local(layers)
-			if "`layers'" == "" local layers 0
-
-			forvalues l = `layers'(-1)0 {
-
-				frame `qsframe' {
-
-					tempvar prev_vlist prev_desired
-					clonevar `prev_vlist' = vlist
-					clonevar `prev_desired' = desired_vlist
-
-					// Create shape stubs with trailing underscore
-					replace shape_vlist = ///
-						ustrregexra(`prev_desired', "(\w+)", "$1_") ///
+			frame `qsframe' {
+				foreach c of local counts {
+					if "`c'" == "." local c 0
+					replace shape_vlist = ustrregexra(desired_vlist, "(\w+)", "$1_") ///
 						if repeat_group == `r'
-
+					gen _prev_v = vlist
+					gen _prev_d = desired_vlist
 					replace vlist = "" if repeat_group == `r'
 					replace desired_vlist = "" if repeat_group == `r'
-				}
-
-				if `l' == 0 {
-					local layer_repeats `reps'
-				}
-				else {
-					frame `groupsframe' {
-						levelsof nest_repeats_`l' if type == 2 & index == `r', ///
-							clean local(layer_repeats)
+					forvalues k = 1/`c' {
+						replace vlist = strtrim(vlist + " " + ///
+							ustrregexra(_prev_v, "(\w+)", "$1_`k'")) if repeat_group == `r'
+						replace desired_vlist = strtrim(desired_vlist + " " + ///
+							ustrregexra(_prev_d, "(\w+)", "$1_`k'")) if repeat_group == `r'
 					}
-				}
-
-				if "`layer_repeats'" == "" | "`layer_repeats'" == "." {
-					local layer_repeats 0
-				}
-
-				forvalues c = 1/`layer_repeats' {
-					frame `qsframe' {
-						replace vlist = vlist + " " + ///
-							ustrregexra(`prev_vlist', "(\b\w+\b)", "$1_`c' ") ///
-							if repeat_group == `r'
-						replace desired_vlist = desired_vlist + " " + ///
-							ustrregexra(`prev_desired', "(\b\w+\b)", "$1_`c' ") ///
-							if repeat_group == `r'
-					}
+					drop _prev_v _prev_d
 				}
 			}
 		}
 	}
 
-	// Drop variables with 0 repetitions
 	drop if repetitions == 0 & repeat_group > 0
 }
 
-// Build variable count and stub for command generation
 gen num_vars = wordcount(vlist)
 gen var_stub = cond(num_vars == 1, vlist, "\`var'")
-
-// --- Build per-repeat-group variable lists --------------------------
-// These are stored as locals via c_local for the write phases
 
 end
 

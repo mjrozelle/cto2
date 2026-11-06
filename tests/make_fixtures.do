@@ -9,6 +9,7 @@ exports used by run_tests.do. No real survey data is involved.
 	             the export
 	f03_edge     no select fields, empty relevant column, special characters
 	             in question text, dk/refused codes, refused code of 1
+	f04_flat_repeat  a single repeat group with no nesting
 
 Usage: do tests/make_fixtures.do   (from the repo root)
 */
@@ -165,6 +166,30 @@ file open `fh' using "`fx'/f03_edge.csv", write text replace
 file write `fh' "SubmissionDate,q_a,q_b,q_c,q_d,q_e,q_f,formdef_version,KEY" _n
 file write `fh' "06/11/2026 10:00:00,Musa,-777,none,500,06/11/2026,1,2611061,uuid:c1" _n
 file write `fh' "06/11/2026 11:00:00,Adama,20,x.org,-999,07/11/2026,4,2611061,uuid:c2" _n
+file close `fh'
+
+*-------------------------------------------------------------------------------
+*	f04_flat_repeat
+*-------------------------------------------------------------------------------
+
+clear
+input str30 type str20 name str60 label
+	"text"             "village"  "Village name"
+	"begin repeat"     "visits"   "Visits"
+	"select_one yesno" "v_done"   "Visit completed"
+	"integer"          "v_people" "People present"
+	"end repeat"       ""         ""
+end
+foreach v of varlist _all {
+	label variable `v' "`v'"
+}
+export excel using "`fx'/f04_flat_repeat.xlsx", sheet("survey", replace) firstrow(varlabels)
+_fx_choices "`fx'/f04_flat_repeat.xlsx" `choices'
+
+file open `fh' using "`fx'/f04_flat_repeat.csv", write text replace
+file write `fh' "SubmissionDate,village,v_done_1,v_people_1,v_done_2,v_people_2,formdef_version,KEY" _n
+file write `fh' "06/11/2026 10:00:00,Bo,1,12,0,3,2611061,uuid:d1" _n
+file write `fh' "06/11/2026 11:00:00,Kenema,1,8,,,2611061,uuid:d2" _n
 file close `fh'
 
 di as result "Fixtures written to `fx'/"

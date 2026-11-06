@@ -89,7 +89,7 @@ cap char missing_top[preloaded] 0
 *-----------------------------------------------------------------
 *	m_name: Member name
 *-----------------------------------------------------------------
-foreach var in  m_name_1  m_name_2  m_name_3  {
+foreach var in m_name_1 m_name_2 m_name_3 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "Member name"
@@ -106,7 +106,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	m_age: Member age
 *-----------------------------------------------------------------
-foreach var in  m_age_1  m_age_2  m_age_3  {
+foreach var in m_age_1 m_age_2 m_age_3 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "Member age"
@@ -122,7 +122,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	m_crops: Member crops
 *-----------------------------------------------------------------
-foreach var in  m_crops_1  m_crops_2  m_crops_3  {
+foreach var in m_crops_1 m_crops_2 m_crops_3 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "Member crops"
@@ -139,7 +139,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	m_crops_1: #{m_crops}: Maize
 *-----------------------------------------------------------------
-foreach var in  m_crops_1_1  m_crops_1_2  m_crops_1_3  {
+foreach var in m_crops_1_1 m_crops_1_2 m_crops_1_3 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "#{m_crops}: Maize"
@@ -155,7 +155,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	m_crops_2: #{m_crops}: Rice
 *-----------------------------------------------------------------
-foreach var in  m_crops_2_1  m_crops_2_2  m_crops_2_3  {
+foreach var in m_crops_2_1 m_crops_2_2 m_crops_2_3 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "#{m_crops}: Rice"
@@ -171,7 +171,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	m_crops__555: #{m_crops}: Other
 *-----------------------------------------------------------------
-foreach var in  m_crops__555_1  m_crops__555_2  m_crops__555_3  {
+foreach var in m_crops__555_1 m_crops__555_2 m_crops__555_3 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "#{m_crops}: Other"
@@ -187,7 +187,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	m_missing: Not in export
 *-----------------------------------------------------------------
-foreach var in  m_missing_1  m_missing_2  m_missing_3  {
+foreach var in m_missing_1 m_missing_2 m_missing_3 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "Not in export"
@@ -204,7 +204,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	pc_crop: Crop on plot
 *-----------------------------------------------------------------
-foreach var in   pc_crop_1_1   pc_crop_2_1    pc_crop_1_2   pc_crop_2_2   {
+foreach var in pc_crop_1_1 pc_crop_2_1 pc_crop_1_2 pc_crop_2_2 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "Crop on plot"
@@ -221,7 +221,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	pc_yield: Crop yield
 *-----------------------------------------------------------------
-foreach var in   pc_yield_1_1   pc_yield_2_1    pc_yield_1_2   pc_yield_2_2   {
+foreach var in pc_yield_1_1 pc_yield_2_1 pc_yield_1_2 pc_yield_2_2 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "Crop yield"
@@ -237,7 +237,7 @@ cap char `var'[preloaded] 0
 *-----------------------------------------------------------------
 *	plot_size: Plot size
 *-----------------------------------------------------------------
-foreach var in  plot_size_1  plot_size_2  {
+foreach var in plot_size_1 plot_size_2 {
 	cap confirm variable `var', exact
 	if _rc continue
 	label variable `var' "Plot size"
