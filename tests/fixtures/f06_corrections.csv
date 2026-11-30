@@ -1,0 +1,9 @@
+key,variable,new_value,condition,reason
+uuid:f4,k_age_1,6,,typo
+uuid:f4,hhname,Kadie,,spelling
+uuid:f9,k_age_1,3,,unmatched key
+uuid:f4,nosuchvar,1,,missing variable
+uuid:f4,k_age_1,abc,,text for a numeric variable
+uuid:f5,DROP,,,test submission
+,consent,1,"uid == ""A2""",condition row
+uuid:f6,loc_alt,.d,,extended missing

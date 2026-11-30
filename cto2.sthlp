@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.2.0 10Jun2026}{...}
+{* *! version 2.5.0 06Nov2026}{...}
 {hline}
 {cmd:help cto2}
 {hline}
@@ -39,6 +39,8 @@
 {synopt :{opt STRING(namelist)}}force named variables to string format{p_end}
 {synopt :{opt NUMERIC(namelist)}}force named variables to numeric format{p_end}
 {synopt :{opt RENAME}}rename variables using "new_name" column from instrument{p_end}
+{synopt :{opt AUTOtype}}type calculate fields from their data{p_end}
+{synopt :{opt GPSnames(s1 s2 s3 s4)}}suffixes for latitude, longitude, altitude and accuracy{p_end}
 
 {syntab :Date format}
 {synopt :{opt AMERICAN}}dates exported as MM/DD/YYYY{p_end}
@@ -46,12 +48,18 @@
 {synopt :}(default: DD/MM/YYYY){p_end}
 
 {syntab :Missing values}
-{synopt :{opt DK(integer)}}code for "don't know" responses; recoded to {cmd:.d}{p_end}
-{synopt :{opt OTHER(integer)}}code for "other (specify)" responses; recoded to {cmd:.o}{p_end}
-{synopt :{opt REFUSED(integer)}}code for "refused to answer" responses; recoded to {cmd:.r}{p_end}
+{synopt :{opt DK(numlist)}}code(s) for "don't know" responses; recoded to {cmd:.d}{p_end}
+{synopt :{opt OTHER(numlist)}}code(s) for "other (specify)" responses; recoded to {cmd:.o}{p_end}
+{synopt :{opt REFUSED(numlist)}}code(s) for "refused to answer" responses; recoded to {cmd:.r}{p_end}
+
+{syntab :Submissions}
+{synopt :{opt CORRections(filepath)}}CSV of corrections applied by the import dofile{p_end}
+{synopt :{opt KEEPIF(exp)}}keep only submissions for which {it:exp} is true{p_end}
+{synopt :{opt DUPlicates(first|last|flag)}}handle duplicate submissions{p_end}
+{synopt :{opt DUPBY(namelist)}}variables identifying a respondent for {opt duplicates()}; default {it:key}{p_end}
 
 {syntab :Deidentification}
-{synopt :{opt DEIDVARS(namelist)}}variables to drop from all output datasets{p_end}
+{synopt :{opt DEIDVARS(namelist)}}variables to drop from the cleaned data (see below){p_end}
 
 {syntab :Output control}
 {synopt :{opt REPLACE}}overwrite existing dofiles{p_end}
@@ -71,6 +79,7 @@
 {p 8 12 2}- Nested repeat group reshaping from wide to long{p_end}
 {p 8 12 2}- Relevance condition and question text storage as variable characteristics{p_end}
 {p 8 12 2}- Special missing value recoding (don't know, refused, other){p_end}
+{p 8 12 2}- Optionally: corrections, filtering and de-duplication of submissions before reshaping{p_end}
 
 {pstd}
 The generated dofiles are designed to be inspected and edited before running. This gives you full transparency over the cleaning process.
@@ -113,6 +122,15 @@ The generated dofiles are designed to be inspected and edited before running. Th
 {phang}
 {opt RENAME} renames variables using values from the "new_name" column in the survey sheet of the instrument. If the column does not exist, a warning is displayed.
 
+{phang}
+{opt AUTOtype} lets the data decide the type of calculate fields whose formula can return either a number or text (arithmetic, {it:if()}, {it:coalesce()}, ...). Such a field becomes numeric only if every value parses as a number, none has a leading zero and none is longer than 15 characters; all instances of a repeated field get the same type. Formulas that always return numbers ({it:round()}, {it:sum()}, ...) are numeric and formulas that always return text ({it:concat()}, {it:jr:choice-name()}, ...) are string, with or without this option. Without it, the first group is string, as in earlier versions. {opt STRING()} and {opt NUMERIC()} take precedence.
+
+{phang}
+{opt GPSnames(s1 s2 s3 s4)} gives the suffixes appended to each geopoint field's name for latitude, longitude, altitude and accuracy, in that order. The default is {it:Latitude Longitude Altitude Accuracy}. For example, {cmd:gpsnames(_lat _lon _alt _acc)} turns {it:gps-Latitude} into {it:gps_lat}.
+
+{pstd}
+The import dofile reads every column as text, so leading zeros in text fields (phone numbers, IDs) and the full precision of decimals are kept; each field is then converted according to its instrument type. Columns that the instrument does not describe become numeric when every value is numeric.
+
 {dlgtab:Date format}
 
 {phang}
@@ -124,16 +142,51 @@ The generated dofiles are designed to be inspected and edited before running. Th
 {dlgtab:Missing values}
 
 {phang}
-{opt DK(integer)} specifies the integer code used for "don't know" responses. These are recoded to {cmd:.d} (Stata extended missing) in the generated dofile. Default: not recoded.
+{opt DK(numlist)} specifies the integer code(s) used for "don't know" responses, for example {cmd:dk(-777 777)}. These are recoded to {cmd:.d} (Stata extended missing) in the generated dofile. Default: not recoded.
 
 {phang}
-{opt OTHER(integer)} specifies the integer code used for "other (specify)" responses. Recoded to {cmd:.o}. Default: not recoded.
+{opt OTHER(numlist)} specifies the code(s) used for "other (specify)" responses. Recoded to {cmd:.o}. Default: not recoded.
 
 {phang}
-{opt REFUSED(integer)} specifies the integer code used for "refused to answer" responses. Recoded to {cmd:.r}. Default: not recoded.
+{opt REFUSED(numlist)} specifies the code(s) used for "refused to answer" responses. Recoded to {cmd:.r}. Default: not recoded.
 
 {pstd}
-All three codes must be distinct when specified.
+All codes must be distinct. Recoding applies to the instrument's numeric fields (integer, decimal, numeric calculates and select_one questions), which carry the characteristic {cmd:[cto2_mv]}; select_multiple indicators, GPS components and dates are left alone. Within those fields every occurrence is recoded, so choose codes that cannot be genuine answers.
+
+{dlgtab:Submissions}
+
+{pstd}
+These run in the import dofile in the order listed, after typing and labelling and before the reshape, so the repeat-group datasets inherit their result.
+
+{phang}
+{opt CORRections(filepath)} applies a CSV of corrections. Required columns are {it:key}, {it:variable} and {it:new_value}; an optional {it:condition} column holds an if-expression used instead of {it:key} (for example {cmd:uid == "A3"}), and any other columns (such as {it:reason}) are ignored. Rows apply in file order. {it:variable} is the final variable name, including the wide suffix of a repeated field (e.g. {it:age_2}); {it:variable} equal to {cmd:DROP} drops the matching submissions. New values for numeric variables may be numbers, {cmd:.} or extended missing values such as {cmd:.d}. Rows that match no submission, name a missing variable or give text for a numeric variable are reported and skipped. The file is read when the import dofile runs, so it may contain identifying information without that information entering the generated code.
+
+{phang}
+{opt KEEPIF(exp)} keeps only submissions for which {it:exp} is true, e.g. {cmd:keepif(consent == 1)}. It is applied after missing values are recoded. Do not enclose {it:exp} in quotes.
+
+{phang}
+{opt DUPlicates(first|last|flag)} handles submissions that share the values of {opt DUPBY()}, ordered by submission time: {cmd:first} keeps the earliest, {cmd:last} the latest, and {cmd:flag} keeps all and creates {it:cto2_dup} (0 for unique submissions, otherwise the submission's position among its duplicates). Submissions with a missing {opt DUPBY()} value are never treated as duplicates.
+
+{phang}
+{opt DUPBY(namelist)} lists the variables identifying a respondent; default {it:key}.
+
+{dlgtab:Deidentification}
+
+{phang}
+{opt DEIDVARS(namelist)} lists variables that identify respondents. With {opt RESHAPEfile()}, they are excluded from every dataset the reshape dofile saves; any that are also listed in {opt FRGETVARS()} are removed from it, with a warning. Without it, the import dofile drops them at the end.
+
+{dlgtab:Variable roles}
+
+{pstd}
+The import dofile tags variables with characteristics, which survive the reshape, so that they can be selected with {cmd:ds, has(char ...)} rather than by name patterns:
+
+{p 8 12 2}{cmd:[cto2_pii]}: flagged in an optional {it:pii} column of the survey sheet (any value other than blank, 0, no or false){p_end}
+{p 8 12 2}{cmd:[cto2_meta]}: SurveyCTO metadata fields (start, end, today, deviceid, audit, ..., plus submissiondate and formdef_version){p_end}
+{p 8 12 2}{cmd:[cto2_calc]}: calculate fields{p_end}
+{p 8 12 2}{cmd:[cto2_mv]}: fields subject to missing-value recoding{p_end}
+
+{pstd}
+For example, {cmd:ds, has(char cto2_pii)} followed by {cmd:drop `r(varlist)'} removes every flagged field. The same flags appear as the columns {it:pii}, {it:role_meta}, {it:role_calc} and {it:auto_numeric} of {it:survey_metadata.dta}.
 
 {dlgtab:Codebook}
 
@@ -165,6 +218,8 @@ Stata 17 or later. No external package dependencies.
 {phang}{cmd:. cto2, instname("survey.xlsx") dataname("data.csv") dofile("import.do") reshapefile("reshape.do") savefolder("clean_data") replace}{p_end}
 
 {phang}{cmd:. cto2, instname("survey.xlsx") dataname("data.csv") dofile("import.do") dk(-999) refused(-777) other(-555) iso}{p_end}
+
+{phang}{cmd:. cto2, instname("survey.xlsx") dataname("data.csv") dofile("import.do") reshapefile("reshape.do") savefolder("clean_data") corrections("corrections.csv") keepif(consent == 1) duplicates(first) dupby(uid) autotype dk(-777 777) replace}{p_end}
 
 {title:Stored results}
 

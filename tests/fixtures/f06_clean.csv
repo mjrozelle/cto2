@@ -1,0 +1,7 @@
+SubmissionDate,uid,hhname,consent,loc-Latitude,loc-Longitude,loc-Altitude,loc-Accuracy,k_name_1,k_age_1,k_name_2,k_age_2,formdef_version,KEY
+06/11/2026 10:00:00,A1,Sorie,1,8.1,-13.1,10,3,Ali,5,Ama,7,2611061,uuid:f1
+06/11/2026 11:00:00,A1,Sorie,1,8.1,-13.1,10,3,Ali,5,,,2611061,uuid:f2
+06/11/2026 09:00:00,A2,Hawa,0,8.2,-13.2,11,4,Ola,3,,,2611061,uuid:f3
+06/11/2026 12:00:00,A3,Kadi,1,8.3,-13.3,12,5,Isa,5,,,2611061,uuid:f4
+06/11/2026 13:00:00,A4,Test,1,8.4,-13.4,13,6,Tom,1,,,2611061,uuid:f5
+06/11/2026 14:00:00,,Musu,1,8.5,-13.5,14,7,Eli,2,,,2611061,uuid:f6
